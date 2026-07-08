@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>表格格式演示 - 日志分析报告</title>
+    <style>
+        :root {
+            --bg-primary: #f5f5f7;
+            --bg-card: #ffffff;
+            --bg-secondary: #f5f5f7;
+            --bg-hover: #fafafa;
+            --bg-tertiary: #f0f0f0;
+            --text-primary: #1d1d1f;
+            --text-secondary: #6e6e73;
+            --border: #e5e5e5;
+            --border-light: #f0f0f0;
+            --radius-md: 12px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.08);
+            --transition-fast: 0.15s ease;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            margin: 0;
+            padding: 40px 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: var(--bg-card);
+            border-radius: 16px;
+            padding: 40px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        
+        h1 {
+            font-size: 24px;
+            font-weight: 600;
+            text-align: center;
+            margin: 0 0 32px 0;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        h2 {
+            font-size: 18px;
+            font-weight: 600;
+            margin: 32px 0 16px 0;
+            padding-bottom: 8px;
+            border-bottom: 1px solid var(--border);
+        }
+        
+        h3 {
+            font-size: 16px;
+            font-weight: 600;
+            margin: 24px 0 12px 0;
+        }
+        
+        p {
+            margin: 12px 0;
+            line-height: 1.7;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        .summary-text table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 13px;
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            table-layout: auto;
+        }
+        
+        .summary-text th {
+            background: var(--bg-secondary);
+            padding: 14px 18px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-bottom: 2px solid var(--border);
+            white-space: nowrap;
+        }
+        
+        .summary-text td {
+            padding: 14px 18px;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: top;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            line-height: 1.6;
+        }
+        
+        .summary-text tr:nth-child(even) td {
+            background: var(--bg-hover);
+        }
+        
+        .summary-text tr:hover td {
+            background: var(--bg-tertiary);
+        }
+        
+        .summary-text tr:last-child td {
+            border-bottom: none;
+        }
+        
+        .summary-text table code {
+            background: var(--bg-secondary);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-family: 'SF Mono', 'Menlo', monospace;
+        }
+        
+        .summary-text table th:first-child {
+            border-top-left-radius: var(--radius-md);
+        }
+        
+        .summary-text table th:last-child {
+            border-top-right-radius: var(--radius-md);
+        }
+        
+        code {
+            background: var(--bg-secondary);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-family: 'SF Mono', 'Menlo', monospace;
+            color: var(--text-primary);
+        }
+        
+        pre {
+            background: #1d1d1f;
+            color: #f5f5f7;
+            padding: 16px 20px;
+            border-radius: 12px;
+            overflow-x: auto;
+            margin: 16px 0;
+            font-size: 12px;
+            line-height: 1.7;
+        }
+        
+        pre code {
+            background: none;
+            padding: 0;
+            color: inherit;
+        }
+        
+        hr {
+            border: none;
+            border-top: 1px solid var(--border);
+            margin: 32px 0;
+        }
+        
+        blockquote {
+            border-left: 4px solid #007AFF;
+            margin: 16px 0;
+            padding: 12px 16px;
+            background: rgba(0,122,255,0.05);
+            border-radius: 0 8px 8px 0;
+            color: var(--text-secondary);
+            font-style: italic;
+        }
+        
+        strong {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+        
+        em {
+            font-style: italic;
+        }
+        
+        ul, ol {
+            margin: 16px 0;
+            padding-left: 24px;
+        }
+        
+        li {
+            margin: 8px 0;
+            line-height: 1.7;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        a {
+            color: #007AFF;
+            text-decoration: none;
+        }
+        
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container summary-text">
+        <h1 id="-">日志分析报告 - 表格格式演示</h1>
+<h2 id="_1">概览</h2>
+<p>本报告用于演示各种 Markdown 表格格式的渲染效果，包括简单表格、多列表格、含特殊字符的表格等。</p>
+<hr />
+<h2 id="3">一、简单表格（3列）</h2>
+<p>这是一个最基本的三列表格，用于展示简单的键值对数据。</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>数量</th>
+<th>占比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>错误日志</td>
+<td>1,234</td>
+<td>12.3%</td>
+</tr>
+<tr>
+<td>警告日志</td>
+<td>3,456</td>
+<td>34.5%</td>
+</tr>
+<tr>
+<td>信息日志</td>
+<td>5,310</td>
+<td>53.2%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>说明：</strong> 表头左对齐，数据单元格与表头对齐，边框清晰可见。</p>
+<hr />
+<h2 id="5">二、多列表格（5列）</h2>
+<p>这是一个包含5列的表格，用于展示更复杂的数据结构。</p>
+<table>
+<thead>
+<tr>
+<th>序号</th>
+<th>错误类型</th>
+<th>发生次数</th>
+<th>严重程度</th>
+<th>首次出现时间</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>NullPointerException</td>
+<td>256</td>
+<td>高</td>
+<td>2026-07-08 09:15:23</td>
+</tr>
+<tr>
+<td>2</td>
+<td>SQLException</td>
+<td>128</td>
+<td>高</td>
+<td>2026-07-08 10:22:45</td>
+</tr>
+<tr>
+<td>3</td>
+<td>TimeoutException</td>
+<td>89</td>
+<td>中</td>
+<td>2026-07-08 11:05:12</td>
+</tr>
+<tr>
+<td>4</td>
+<td>IOException</td>
+<td>67</td>
+<td>中</td>
+<td>2026-07-08 13:45:33</td>
+</tr>
+<tr>
+<td>5</td>
+<td>IllegalArgumentException</td>
+<td>45</td>
+<td>低</td>
+<td>2026-07-08 14:20:18</td>
+</tr>
+</tbody>
+</table>
+<p><strong>说明：</strong> 列宽根据内容自动优化，长文本自动换行，保持可读性。</p>
+<hr />
+<h2 id="_2">三、含特殊字符的表格</h2>
+<p>这个表格包含各种特殊字符，测试转义和显示效果。</p>
+<table>
+<thead>
+<tr>
+<th>特殊字符类型</th>
+<th>示例</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>代码标记</td>
+<td><code>error_code</code></td>
+<td>行内代码格式</td>
+</tr>
+<tr>
+<td>粗体文本</td>
+<td><strong>严重错误</strong></td>
+<td>粗体强调</td>
+</tr>
+<tr>
+<td>斜体文本</td>
+<td><em>注意事项</em></td>
+<td>斜体强调</td>
+</tr>
+<tr>
+<td>链接</td>
+<td><a href="https://example.com">查看详情</a></td>
+<td>超链接</td>
+</tr>
+<tr>
+<td>管道符</td>
+<td>| 竖线 |</td>
+<td>转义的管道符</td>
+</tr>
+<tr>
+<td>尖括号</td>
+<td><tag></td>
+<td>HTML标签</td>
+</tr>
+<tr>
+<td>&amp;符号</td>
+<td>A &amp; B</td>
+<td>和号</td>
+</tr>
+<tr>
+<td>小于号</td>
+<td>1 &lt; 2</td>
+<td>小于号</td>
+</tr>
+<tr>
+<td>大于号</td>
+<td>3 &gt; 2</td>
+<td>大于号</td>
+</tr>
+<tr>
+<td>引号</td>
+<td>&ldquo;双引号&rdquo;</td>
+<td>双引号</td>
+</tr>
+</tbody>
+</table>
+<p><strong>说明：</strong> 表格内的特殊字符正确转义，Markdown 内联格式正常解析。</p>
+<hr />
+<h2 id="_3">四、不同对齐方式的表格</h2>
+<p>测试左对齐、居中、右对齐三种对齐方式。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: left;">左对齐</th>
+<th style="text-align: center;">居中对齐</th>
+<th style="text-align: right;">右对齐</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: left;">内容A</td>
+<td style="text-align: center;">内容B</td>
+<td style="text-align: right;">内容C</td>
+</tr>
+<tr>
+<td style="text-align: left;">较长的内容D</td>
+<td style="text-align: center;">内容E</td>
+<td style="text-align: right;">内容F</td>
+</tr>
+<tr>
+<td style="text-align: left;">G</td>
+<td style="text-align: center;">较长的内容H</td>
+<td style="text-align: right;">较长的内容I</td>
+</tr>
+</tbody>
+</table>
+<p><strong>说明：</strong> <br />
+- 第一列：左对齐（<code>:------</code>）<br />
+- 第二列：居中对齐（<code>:-----:</code>）<br />
+- 第三列：右对齐（<code>------:</code>）</p>
+<hr />
+<h2 id="_4">五、长内容自动换行表格</h2>
+<p>测试单元格内容较长时的自动换行效果。</p>
+<table>
+<thead>
+<tr>
+<th>字段名</th>
+<th>描述</th>
+<th>示例值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>error_message</td>
+<td>错误消息的详细描述，包含完整的错误堆栈信息和上下文数据，帮助开发人员快速定位问题根源</td>
+<td><code>java.lang.NullPointerException: Cannot invoke "String.length()" because "str" is null at com.example.App.main(App.java:42)</code></td>
+</tr>
+<tr>
+<td>stack_trace</td>
+<td>完整的堆栈跟踪信息，显示错误发生时的调用栈</td>
+<td><code>at com.example.Service.process(Service.java:123)\nat com.example.Controller.handle(Controller.java:45)</code></td>
+</tr>
+<tr>
+<td>suggestion</td>
+<td>针对该错误的修复建议，包括可能的原因和解决方案</td>
+<td>检查空指针异常，确保在使用对象前进行非空判断，添加必要的防御性编程</td>
+</tr>
+</tbody>
+</table>
+<p><strong>说明：</strong> 长内容自动换行，保持表格整体宽度，不破坏页面布局。</p>
+<hr />
+<h2 id="_5">六、代码块中的表格（对比用）</h2>
+<p>以下是代码块中的 Markdown 表格源码，用于对比显示效果：</p>
+<pre><code class="language-markdown">| 名称 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| id | int | 是 | 记录ID |
+| name | string | 是 | 名称 |
+| status | enum | 否 | 状态 |
+</code></pre>
+<hr />
+<h2 id="_6">七、多段落表格单元格</h2>
+<p>测试单元格内包含多行内容的情况（使用 HTML 换行标签）。</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>详细说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>错误分类</td>
+<td><strong>系统错误</strong><br> - 数据库连接失败<br> - 内存溢出<br> - 文件系统错误<br><br><strong>业务错误</strong><br> - 参数校验失败<br> - 权限不足<br> - 数据冲突</td>
+</tr>
+<tr>
+<td>处理优先级</td>
+<td>P0 - 立即处理<br>P1 - 2小时内<br>P2 - 24小时内<br>P3 - 7天内</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="_7">总结</h2>
+<p>本报告演示了以下表格特性：</p>
+<ol>
+<li>✅ <strong>表格对齐一致性</strong>：表头左对齐，数据单元格与表头对齐</li>
+<li>✅ <strong>表格边框渲染</strong>：使用标准 Markdown 表格语法，边框清晰</li>
+<li>✅ <strong>单元格内容换行</strong>：长内容自动换行，保持可读性</li>
+<li>✅ <strong>列宽优化</strong>：根据内容自动调整列宽</li>
+<li>✅ <strong>特殊字符转义</strong>：特殊字符正确显示，内联格式正常解析</li>
+<li>✅ <strong>对齐方式支持</strong>：支持左对齐、居中、右对齐三种方式</li>
+<li>✅ <strong>多浏览器兼容</strong>：标准 HTML 表格，兼容所有主流浏览器</li>
+</ol>
+<hr />
+<p><em>报告生成时间：2026-07-08 15:30:00</em><br />
+<em>版本：v2.7.1 - 表格格式优化版</em></p>
+    </div>
+</body>
+</html>

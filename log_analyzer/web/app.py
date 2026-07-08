@@ -1492,8 +1492,6 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                             "chunk_index": 0
                         })
                         task_logger.info(f"[Task {task_id}] [Stream] 收到内容片段，长度: {len(content)} 字符, 内容: {content[:100]}{'...' if len(content) > 100 else ''}")
-                        if len(task_info["stream_content"]) > 100:
-                            task_info["stream_content"] = task_info["stream_content"][-50:]
                         with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
                             json.dump(task_info, f, indent=2)
                     
@@ -1730,17 +1728,17 @@ async def stream_task_status(task_id: str, user_id: str = Header(None)):
         total_content_length = 0
         connection_start_time = datetime.now()
         
-        task_logger.info("=" * 80)
-        task_logger.info(f"[SSE Stream] 新的流式连接请求")
-        task_logger.info(f"  Task ID: {task_id}")
-        task_logger.info(f"  User ID: {user_id}")
-        task_logger.info(f"  Connection Time: {connection_start_time.isoformat()}")
-        task_logger.info("=" * 80)
+        logger.info("=" * 80)
+        logger.info(f"[SSE Stream] 新的流式连接请求")
+        logger.info(f"  Task ID: {task_id}")
+        logger.info(f"  User ID: {user_id}")
+        logger.info(f"  Connection Time: {connection_start_time.isoformat()}")
+        logger.info("=" * 80)
         
         try:
             while True:
                 if not task_file.exists():
-                    task_logger.error(f"[SSE Stream] 任务文件不存在: {task_file}")
+                    logger.error(f"[SSE Stream] 任务文件不存在: {task_file}")
                     yield f"event: error\ndata: {json.dumps({'message': '任务不存在', 'task_id': task_id})}\n\n"
                     break
                 
@@ -1758,7 +1756,7 @@ async def stream_task_status(task_id: str, user_id: str = Header(None)):
                         "message": task_info.get("message", ""),
                         "timestamp": datetime.now().isoformat()
                     }
-                    task_logger.info(f"[SSE Stream] 发送进度更新 - Task: {task_id}, Progress: {task_info['progress']}%, Message: {task_info.get('message', '')[:50]}")
+                    logger.info(f"[SSE Stream] 发送进度更新 - Task: {task_id}, Progress: {task_info['progress']}%, Message: {task_info.get('message', '')[:50]}")
                     yield f"event: progress\ndata: {json.dumps(progress_data, ensure_ascii=False)}\n\n"
                 
                 stream_content = task_info.get("stream_content", [])
@@ -1773,7 +1771,7 @@ async def stream_task_status(task_id: str, user_id: str = Header(None)):
                         chunk_length = len(content_item["content"])
                         total_chunks_sent += 1
                         total_content_length += chunk_length
-                        task_logger.info(f"[SSE Stream] 发送内容片段 #{total_chunks_sent} - Task: {task_id}, Length: {chunk_length} chars, Total: {total_content_length} chars")
+                        logger.info(f"[SSE Stream] 发送内容片段 #{total_chunks_sent} - Task: {task_id}, Length: {chunk_length} chars, Total: {total_content_length} chars")
                         yield f"event: stream_content\ndata: {json.dumps(content_data, ensure_ascii=False)}\n\n"
                     last_content_index = len(stream_content)
                 
@@ -1784,7 +1782,7 @@ async def stream_task_status(task_id: str, user_id: str = Header(None)):
                         "message": task_info.get("message", ""),
                         "reports": task_info.get("reports", [])
                     }
-                    task_logger.info(f"[SSE Stream] 发送报告就绪信号 - Task: {task_id}, Report ID: {task_info.get('report_id')}")
+                    logger.info(f"[SSE Stream] 发送报告就绪信号 - Task: {task_id}, Report ID: {task_info.get('report_id')}")
                     yield f"event: report_ready\ndata: {json.dumps(report_info, ensure_ascii=False)}\n\n"
                     break
                 
@@ -1795,25 +1793,25 @@ async def stream_task_status(task_id: str, user_id: str = Header(None)):
                         "message": task_info.get("message", ""),
                         "error": task_info.get("error", "")
                     }
-                    task_logger.info(f"[SSE Stream] 任务状态变更 - Task: {task_id}, Status: {status}, Message: {task_info.get('message', '')}")
+                    logger.info(f"[SSE Stream] 任务状态变更 - Task: {task_id}, Status: {status}, Message: {task_info.get('message', '')}")
                     yield f"event: {status}\ndata: {json.dumps(error_info, ensure_ascii=False)}\n\n"
                     break
                 
                 await asyncio.sleep(0.2)
                 
         except Exception as e:
-            task_logger.error(f"[SSE Stream Error] Task: {task_id}, Error: {str(e)}")
+            logger.error(f"[SSE Stream Error] Task: {task_id}, Error: {str(e)}")
             yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
         finally:
             connection_duration = (datetime.now() - connection_start_time).total_seconds()
-            task_logger.info("=" * 80)
-            task_logger.info(f"[SSE Stream] 连接关闭")
-            task_logger.info(f"  Task ID: {task_id}")
-            task_logger.info(f"  User ID: {user_id}")
-            task_logger.info(f"  总片段数: {total_chunks_sent}")
-            task_logger.info(f"  总内容长度: {total_content_length} 字符")
-            task_logger.info(f"  连接时长: {connection_duration:.2f} 秒")
-            task_logger.info("=" * 80)
+            logger.info("=" * 80)
+            logger.info(f"[SSE Stream] 连接关闭")
+            logger.info(f"  Task ID: {task_id}")
+            logger.info(f"  User ID: {user_id}")
+            logger.info(f"  总片段数: {total_chunks_sent}")
+            logger.info(f"  总内容长度: {total_content_length} 字符")
+            logger.info(f"  连接时长: {connection_duration:.2f} 秒")
+            logger.info("=" * 80)
     
     return StreamingResponse(
         event_generator(),

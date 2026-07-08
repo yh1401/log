@@ -1,8 +1,8 @@
 # Log Analyzer 开发者指南
 
-> 版本: v2.2 | 适用: 二次开发 / 插件开发 / 性能调优
+> 版本: v2.7.1 | 适用: 二次开发 / 插件开发 / 性能调优
 >
-> 最后更新: 2026-06-02
+> 最后更新: 2026-07-08
 
 ---
 
@@ -258,7 +258,361 @@ def detect_provider(api_url: str) -> str:
     return "openai"
 ```
 
-### 3.3 智能错误合并扩展（report/）
+### 3.3 流式输出开发指南（llm/ & web/）
+
+**场景**：实现流式LLM响应、实时内容推送、SSE端点开发
+
+#### 3.3.1 流式LLM调用
+
+```python
+from llm.client import LLMClient
+
+async def stream_analysis(content: str, callback):
+    """
+    流式调用LLM，通过回调函数实时返回内容片段
+    
+    Args:
+        content: 日志内容
+        callback: 回调函数，接收内容片段
+    """
+    client = LLMClient()
+    await client.chat_streaming(
+        messages=[{"role": "user", "content": content}],
+        content_callback=callback,
+        model="gpt-4o-mini"
+    )
+```
+
+#### 3.3.2 SSE端点开发
+
+```python
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+import asyncio
+
+router = APIRouter(prefix="/api")
+
+@router.get("/stream/{task_id}")
+async def stream_results(task_id: str, user_id: str):
+    """
+    流式输出接口，返回 SSE 事件流
+    
+    Events:
+        content: 流式内容片段
+        progress: 分析进度
+        report_ready: 报告完成
+        error: 错误信息
+    """
+    async def event_generator():
+        while True:
+            task_info = load_task_info(task_id)
+            if task_info.get("status") == "completed":
+                yield f"event: report_ready\ndata: {json.dumps(task_info)}\n\n"
+                break
+            
+            if task_info.get("new_content"):
+                yield f"event: content\ndata: {json.dumps(task_info['new_content'])}\n\n"
+            
+            await asyncio.sleep(0.1)
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream"
+    )
+```
+
+#### 3.3.3 前端流式接收
+
+```javascript
+const eventSource = new EventSource(`/api/stream/${taskId}?user_id=${userId}`);
+
+eventSource.addEventListener('content', (event) => {
+    const data = JSON.parse(event.data);
+    // 更新UI
+});
+
+eventSource.addEventListener('report_ready', () => {
+    eventSource.close();
+});
+```
+
+#### 3.3.4 SSE端点详细实现
+
+```python
+from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
+import asyncio
+import json
+from datetime import datetime
+
+router = APIRouter(prefix="/api")
+
+@router.get("/stream/{task_id}")
+async def stream_results(task_id: str, user_id: str):
+    """
+    流式输出接口，返回 SSE 事件流
+    
+    Events:
+        content: 流式内容片段（Markdown格式）
+        progress: 分析进度更新
+        report_ready: 报告完成
+        error: 错误信息
+    """
+    async def event_generator():
+        last_index = 0
+        
+        while True:
+            task_info = load_task_info(task_id)
+            
+            if task_info.get("status") == "completed":
+                yield f"event: report_ready\ndata: {json.dumps(task_info)}\n\n"
+                break
+                
+            if task_info.get("status") == "failed":
+                yield f"event: error\ndata: {json.dumps({'error': task_info.get('error', '未知错误'), 'task_id': task_id})}\n\n"
+                break
+                
+            stream_content = task_info.get("stream_content", [])
+            if len(stream_content) > last_index:
+                for item in stream_content[last_index:]:
+                    yield f"event: content\ndata: {json.dumps(item)}\n\n"
+                    last_index = len(stream_content)
+                    
+            progress_data = task_info.get("progress", {})
+            if progress_data:
+                yield f"event: progress\ndata: {json.dumps(progress_data)}\n\n"
+                
+            await asyncio.sleep(0.1)
+    
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no"
+        }
+    )
+```
+
+#### 3.3.5 流式内容回调机制
+
+```python
+async def content_callback(content: str, task_info: dict, task_id: str):
+    """
+    流式内容回调函数，处理LLM返回的内容片段
+    
+    Args:
+        content: LLM返回的Markdown内容片段
+        task_info: 任务信息字典
+        task_id: 任务ID
+    """
+    if "stream_content" not in task_info:
+        task_info["stream_content"] = []
+        
+    task_info["stream_content"].append({
+        "timestamp": datetime.now().isoformat(),
+        "content": content,
+        "file_index": task_info.get("current_file_index", 0),
+        "chunk_index": task_info.get("current_chunk_index", 0)
+    })
+    
+    with open(f"tasks/{task_id}.json", 'w') as f:
+        json.dump(task_info, f, indent=2)
+```
+
+#### 3.3.6 前端流式接收与Markdown渲染
+
+```javascript
+import { marked } from 'marked';
+
+const eventSource = new EventSource(`/api/stream/${taskId}?user_id=${userId}`);
+const contentElement = document.getElementById('stream-content');
+let allContent = '';
+
+eventSource.addEventListener('content', (event) => {
+    const data = JSON.parse(event.data);
+    allContent += data.content;
+    
+    // 使用marked.js实时渲染Markdown
+    contentElement.innerHTML = marked(allContent);
+    
+    // 自动滚动到底部
+    contentElement.scrollTop = contentElement.scrollHeight;
+});
+
+eventSource.addEventListener('progress', (event) => {
+    const data = JSON.parse(event.data);
+    updateProgress(data.progress, data.message);
+});
+
+eventSource.addEventListener('report_ready', (event) => {
+    const data = JSON.parse(event.data);
+    showReportDownload(data.reports);
+    eventSource.close();
+});
+
+eventSource.addEventListener('error', (event) => {
+    console.error('流式连接错误');
+    eventSource.close();
+});
+```
+
+#### 3.3.7 注意事项
+
+- SSE连接会持续保持直到任务完成或出错
+- 浏览器EventSource默认支持自动重连（间隔约3秒）
+- 内容格式为Markdown，需前端使用marked.js渲染展示
+- 每个任务只能有一个流式连接
+- 建议前端设置5分钟超时，超时后重新连接
+- 流式内容会存储到任务JSON文件中，支持页面刷新后恢复
+
+### 3.4 Markdown格式支持（llm/ & report/）
+
+**场景**：LLM返回Markdown格式内容、报告生成器处理Markdown
+
+#### 3.4.1 LLM提示词配置
+
+```python
+def _build_error_analysis_system_prompt(self) -> str:
+    """
+    构建错误分析的系统提示词，要求返回Markdown格式
+    """
+    return """你是一位资深的运维专家和日志分析工程师。
+请分析以下日志数据并生成结构化的Markdown格式报告。
+
+报告结构要求：
+## 日志分析报告
+
+### 1. 概览
+- 处理日志数量
+- 错误数量统计
+- 警告数量统计
+
+### 2. 错误分析
+详细分析各类错误...
+
+### 3. 根因推断
+基于日志推断可能的根本原因...
+
+### 4. 整改建议
+提供具体的整改措施...
+"""
+```
+
+#### 3.4.2 分析结果解析
+
+```python
+def parse_llm_response(content: str) -> AnalysisResult:
+    """
+    解析LLM响应，同时支持JSON和Markdown格式
+    
+    优先级：Markdown > JSON（向后兼容）
+    """
+    result = AnalysisResult()
+    
+    # 移除可能的代码块标记
+    if content.startswith('```json'):
+        content = content[7:]
+    if content.startswith('```'):
+        content = content[3:]
+    if content.endswith('```'):
+        content = content[:-3]
+    
+    # 尝试解析为JSON（向后兼容）
+    try:
+        parsed = json.loads(content.strip())
+        result.summary = parsed.get('summary', '')
+        # ... 其他字段
+    except json.JSONDecodeError:
+        # Markdown格式，直接存储
+        result.raw_content = content
+        result.summary = content[:200] + '...' if len(content) > 200 else content
+    
+    return result
+```
+
+#### 3.4.3 报告生成器集成
+
+```python
+def _create_markdown_content_section(self, result) -> ReportSection:
+    """
+    创建Markdown内容section
+    """
+    all_raw_content = []
+    for analysis in result.analysis_results:
+        if hasattr(analysis, 'raw_content') and analysis.raw_content:
+            all_raw_content.append(analysis.raw_content)
+    
+    return ReportSection(
+        title="AI分析报告",
+        content=all_raw_content[0] if all_raw_content else "暂无详细分析内容",
+        section_type="markdown_content",
+        data={}
+    )
+```
+
+#### 3.4.4 Markdown到HTML转换
+
+```python
+import markdown
+
+def markdown_to_html(content: str) -> str:
+    """
+    使用python-markdown库将Markdown转换为HTML
+    
+    扩展支持：
+    - tables: 表格支持
+    - nl2br: 换行符转换为<br>
+    - fenced_code: 代码块支持
+    - sane_lists: 有序列表从1开始计数
+    - toc: 目录生成
+    - smarty: 智能标点
+    
+    Args:
+        content: Markdown格式文本
+        
+    Returns:
+        HTML格式文本
+    """
+    if not content:
+        return ""
+    
+    try:
+        html = markdown.markdown(content, extensions=[
+            'tables',
+            'nl2br',
+            'fenced_code',
+            'sane_lists',
+            'toc',
+            'smarty'
+        ])
+        return html
+    except Exception as e:
+        logger.error(f"Markdown转换失败: {e}")
+        return content
+```
+
+#### 3.4.5 HTML渲染
+
+```python
+def to_html(self) -> str:
+    """
+    生成HTML报告，支持Markdown内容渲染
+    """
+    html_parts = []
+    for section in self.sections:
+        if section.section_type == "markdown_content":
+            # 使用python-markdown库在后端转换
+            html_content = markdown_to_html(section.content)
+            html_parts.append(f'<div class="markdown-content">{html_content}</div>')
+        else:
+            html_parts.append(self._render_section(section))
+    
+    return "\n".join(html_parts)
+```
+
+### 3.5 智能错误合并扩展（report/）
 
 **场景**：扩展错误合并策略、自定义相似度算法、添加新的模式提取规则
 

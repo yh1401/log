@@ -60,6 +60,7 @@ class LLMResponse:
 class AnalysisResult:
     chunk_id: int
     summary: str
+    raw_content: Optional[str] = None
     key_errors: List[Dict[str, Any]] = field(default_factory=list)
     frequency_stats: Dict[str, int] = field(default_factory=dict)
     trends: List[str] = field(default_factory=list)
@@ -78,6 +79,7 @@ class AnalysisResult:
         return {
             'chunk_id': self.chunk_id,
             'summary': self.summary,
+            'raw_content': self.raw_content,
             'key_errors': self.key_errors,
             'frequency_stats': self.frequency_stats,
             'trends': self.trends,
@@ -606,125 +608,168 @@ class LLMClient:
 
 ## 输出格式要求
 
-**必须使用有效的 JSON 格式输出**，包含以下字段：
+**必须使用 Markdown 格式输出**，严格按照以下结构组织内容：
 
-```json
-{
-  "summary": "故障分析总体摘要（150字以内，简明扼要地总结故障原因、影响和处置结果）",
-  
-  "timeline": {
-    "description": "故障时间线描述",
-    "key_events": [
-      {
-        "time": "2026-06-02T10:30:00",
-        "event_type": "first_abnormal | peak_error | recovery | ...",
-        "description": "事件描述"
-      }
-    ],
-    "total_duration": "故障总时长（如：2小时30分钟）"
-  },
-  
-  "root_cause": {
-    "direct_cause": "直接原因描述",
-    "fundamental_cause": "根本原因描述",
-    "confidence": "high | medium | low",
-    "reasoning": "根因推断的逻辑和依据"
-  },
-  
-  "causal_chain": {
-    "chain_description": "因果链总体描述",
-    "chain_steps": [
-      {
-        "step": 1,
-        "cause": "故障源头或触发事件",
-        "effect": "导致的后果或状态",
-        "evidence": "关键证据（日志条目、错误信息等）",
-        "timestamp": "时间戳（如果有）"
-      }
-    ]
-  },
-  
-  "evidence_chain": {
-    "description": "证据链说明",
-    "evidences": [
-      {
-        "timestamp": "证据时间戳",
-        "evidence_type": "log | exception | metric | trace",
-        "content": "证据内容（精简但完整）",
-        "relevance": "direct | indirect | supporting"
-      }
-    ]
-  },
-  
-  "response_actions": {
-    "description": "处置动作建议总述",
-    "emergency_actions": [
-      {
-        "action_name": "动作名称",
-        "timing": "执行时机",
-        "steps": "执行步骤",
-        "expected_effect": "预期效果",
-        "notes": "注意事项"
-      }
-    ],
-    "troubleshooting_actions": [],
-    "recovery_actions": []
-  },
-  
-  "remediation": {
-    "immediate": [
-      {
-        "action": "具体行动",
-        "target": "目标（如：配置、代码、流程）",
-        "expected_effect": "预期效果",
-        "effort_estimate": "工作量评估（人天）"
-      }
-    ],
-    "root_cause_fix": [],
-    "architecture_monitoring": []
-  },
-  
-  "key_errors": [
-    {
-      "error_type": "错误类型",
-      "description": "错误描述",
-      "count": 123,
-      "severity": "critical | high | medium | low",
-      "first_occurrence": "首次出现时间",
-      "sample_log": "示例日志（精简）"
-    }
-  ],
-  
-  "frequency_stats": {
-    "error_type_1": 123,
-    "error_type_2": 456
-  },
-  
-  "trends": [
-    {
-      "trend_type": "periodic | propagating | correlated | ...",
-      "description": "趋势描述",
-      "evidence": "支撑数据或日志"
-    }
-  ],
-  
-  "ops_suggestions": [
-    {
-      "category": "监控 | 告警 | 配置 | 部署 | 容量规划",
-      "suggestion": "具体建议内容",
-      "priority": "high | medium | low"
-    }
-  ],
-  
-  "dev_suggestions": [
-    {
-      "category": "代码修复 | 异常处理 | 参数验证 | 架构优化 | 日志改进",
-      "suggestion": "具体建议内容",
-      "priority": "high | medium | low"
-    }
-  ]
-}
+# 故障分析报告
+
+## 一、故障概览
+
+**故障摘要**：故障分析总体摘要（150字以内，简明扼要地总结故障原因、影响和处置结果）
+
+**影响范围**：受影响的服务、模块、用户群体
+
+**严重程度**：critical | high | medium | low
+
+---
+
+## 二、故障时间线
+
+### 时间线描述
+
+[故障时间线描述文字]
+
+### 关键事件
+
+| 序号 | 时间 | 事件类型 | 描述 |
+| :--- | :--- | :--- | :--- |
+| 1 | 2026-06-02T10:30:00 | first_abnormal | 第一条异常/错误日志出现 |
+| 2 | 2026-06-02T10:35:00 | peak_error | 错误达到峰值 |
+| 3 | 2026-06-02T11:00:00 | recovery | 故障恢复 |
+
+**故障总时长**：[如：2小时30分钟]
+
+---
+
+## 三、根因推断
+
+### 直接原因
+
+[直接触发故障的表面原因描述，如：某个接口超时、某个服务不可用]
+
+### 根本原因
+
+[深层次的系统性问题描述，如：缺乏熔断机制、资源配置不足、架构设计缺陷]
+
+### 置信度评估
+
+**置信度**：high | medium | low
+
+**推断依据**：[根因推断的逻辑和依据]
+
+---
+
+## 四、故障因果链
+
+### 因果链描述
+
+[故障因果链总体描述]
+
+### 传播路径
+
 ```
+[故障源头] → [中间环节1] → [中间环节2] → ... → [最终表现]
+```
+
+### 详细链路
+
+| 步骤 | 原因 | 结果 | 证据 | 时间戳 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | [故障源头或触发事件] | [导致的后果或状态] | [关键证据] | [时间戳] |
+
+---
+
+## 五、证据链
+
+### 证据说明
+
+[证据链说明文字]
+
+### 关键证据列表
+
+| 序号 | 时间戳 | 证据类型 | 关联度 | 内容摘要 |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | [时间戳] | log \| exception \| metric \| trace | direct \| indirect \| supporting | [证据内容精简摘要] |
+
+---
+
+## 六、处置动作建议
+
+### 应急止血动作
+
+| 动作名称 | 执行时机 | 执行步骤 | 预期效果 | 注意事项 |
+| :--- | :--- | :--- | :--- | :--- |
+| [动作名称] | [何时执行] | [具体操作步骤] | [预期达到的效果] | [风险点或关键注意项] |
+
+### 排查定位动作
+
+| 动作名称 | 执行时机 | 执行步骤 | 预期效果 | 注意事项 |
+| :--- | :--- | :--- | :--- | :--- |
+
+### 恢复验证动作
+
+| 动作名称 | 执行时机 | 执行步骤 | 预期效果 | 注意事项 |
+| :--- | :--- | :--- | :--- | :--- |
+
+---
+
+## 七、整改建议
+
+### 立即处置（1小时内）
+
+| 行动 | 目标 | 预期效果 | 工作量评估 |
+| :--- | :--- | :--- | :--- |
+| [具体行动] | [配置、代码、流程等] | [预期效果] | [人天] |
+
+### 根因解决（1-2周）
+
+| 行动 | 目标 | 预期效果 | 工作量评估 |
+| :--- | :--- | :--- | :--- |
+
+### 架构/监控改进（1-3个月）
+
+**架构优化**：
+- [建议内容1]
+- [建议内容2]
+
+**监控增强**：
+- [建议内容1]
+- [建议内容2]
+
+**流程改进**：
+- [建议内容1]
+- [建议内容2]
+
+---
+
+## 八、关键错误统计
+
+### 错误类型分布
+
+| 错误类型 | 数量 | 严重程度 | 首次出现 | 示例日志 |
+| :--- | :--- | :--- | :--- | :--- |
+| [错误类型] | [数量] | critical \| high \| medium \| low | [时间] | [精简示例] |
+
+### 错误趋势分析
+
+- **周期性趋势**：[描述]
+- **传播性趋势**：[描述]
+- **关联性趋势**：[描述]
+
+---
+
+## 九、分类建议
+
+### 运维建议
+
+| 类别 | 建议内容 | 优先级 |
+| :--- | :--- | :--- |
+| 监控 \| 告警 \| 配置 \| 部署 \| 容量规划 | [具体建议] | high \| medium \| low |
+
+### 开发建议
+
+| 类别 | 建议内容 | 优先级 |
+| :--- | :--- | :--- |
+| 代码修复 \| 异常处理 \| 参数验证 \| 架构优化 \| 日志改进 | [具体建议] | high \| medium \| low |
 
 ## 分析原则
 
@@ -738,7 +783,7 @@ class LLMClient:
 
 - 如果日志数据不足，明确说明限制和需要进一步信息
 - 如果错误模式不明确，提供多种可能性并标注概率
-- 确保输出的 JSON 格式有效，便于程序解析
+- 确保输出的 Markdown 格式有效，便于程序解析
 - 中文输出，术语准确，表达专业"""
 
     def _build_warning_analysis_system_prompt(self) -> str:
@@ -783,51 +828,96 @@ class LLMClient:
 
 ## 输出格式要求
 
-**必须使用有效的 JSON 格式输出**，包含以下字段：
+**必须使用 Markdown 格式输出**，严格按照以下结构组织内容：
 
-```json
-{
-  "summary": "警告分析总体摘要（150字以内）",
-  
-  "overview": {
-    "total_warnings": 1234,
-    "time_range": "2026-06-21 20:00:00 - 2026-06-21 21:00:00",
-    "key_findings": ["发现的关键问题"]
-  },
-  
-  "warning_patterns": [
-    {
-      "pattern_type": "警告类型",
-      "count": 123,
-      "description": "警告描述",
-      "sample_log": "示例日志",
-      "risk_level": "high | medium | low"
-    }
-  ],
-  
-  "risk_assessment": {
-    "high_risk_count": 10,
-    "medium_risk_count": 50,
-    "low_risk_count": 100,
-    "high_risk_details": ["高风险警告详情"]
-  },
-  
-  "preventive_suggestions": [
-    {
-      "priority": "high | medium | low",
-      "category": "代码修复 | 配置调整 | 监控增强 | 架构优化",
-      "suggestion": "具体建议内容",
-      "expected_effect": "预期效果"
-    }
-  ],
-  
-  "log_statistics": {
-    "total_entries": 10000,
-    "level_distribution": {"ERROR": 0, "WARN": 1234, "INFO": 8766},
-    "time_trends": ["时间趋势描述"]
-  }
-}
-```
+# 警告分析报告
+
+## 一、警告概览
+
+**警告总数**：统计范围内的警告条目总数
+
+**时间范围**：警告发生的时间跨度
+
+**关键发现**：
+- [关键发现1]
+- [关键发现2]
+
+---
+
+## 二、警告模式分析
+
+### 高频警告类型
+
+| 警告类型 | 数量 | 描述 | 示例日志 | 风险等级 |
+| :--- | :--- | :--- | :--- | :--- |
+| [警告类型] | [数量] | [警告描述] | [精简示例] | high \| medium \| low |
+
+### 周期性模式
+
+[周期性模式分析描述]
+
+### 关联性分析
+
+[不同警告之间的关联性分析]
+
+---
+
+## 三、风险评估
+
+### 风险等级分布
+
+| 风险等级 | 数量 | 占比 |
+| :--- | :--- | :--- |
+| 高风险 | [数量] | [占比]% |
+| 中风险 | [数量] | [占比]% |
+| 低风险 | [数量] | [占比]% |
+
+### 高风险警告详情
+
+| 序号 | 警告类型 | 描述 | 影响评估 |
+| :--- | :--- | :--- | :--- |
+| 1 | [警告类型] | [描述] | [可能导致的影响] |
+
+---
+
+## 四、预防性建议
+
+### 立即关注（高优先级）
+
+| 类别 | 建议内容 | 预期效果 |
+| :--- | :--- | :--- |
+| 代码修复 \| 配置调整 \| 监控增强 \| 架构优化 | [具体建议] | [预期效果] |
+
+### 短期优化（中优先级）
+
+| 类别 | 建议内容 | 预期效果 |
+| :--- | :--- | :--- |
+
+### 长期规划（低优先级）
+
+| 类别 | 建议内容 | 预期效果 |
+| :--- | :--- | :--- |
+
+---
+
+## 五、日志统计摘要
+
+### 日志级别分布
+
+| 级别 | 数量 | 占比 |
+| :--- | :--- | :--- |
+| ERROR | [数量] | [占比]% |
+| WARN | [数量] | [占比]% |
+| INFO | [数量] | [占比]% |
+
+### 时间分布趋势
+
+[日志量随时间的变化趋势描述]
+
+### 模块分布
+
+| 模块名称 | 日志量 | 警告比例 |
+| :--- | :--- | :--- |
 
 ## 分析原则
 
@@ -839,7 +929,7 @@ class LLMClient:
 ## 注意事项
 
 - 如果日志数据不足，明确说明限制和需要进一步信息
-- 确保输出的 JSON 格式有效，便于程序解析
+- 确保输出的 Markdown 格式有效，便于程序解析
 - 中文输出，术语准确，表达专业"""
 
     def _build_info_summary_system_prompt(self) -> str:
@@ -885,53 +975,101 @@ class LLMClient:
 
 ## 输出格式要求
 
-**必须使用有效的 JSON 格式输出**，包含以下字段：
+**必须使用 Markdown 格式输出**，严格按照以下结构组织内容：
 
-```json
-{
-  "summary": "日志分析总体摘要（150字以内）",
-  
-  "overview": {
-    "total_entries": 100000,
-    "time_range": "2026-06-21 20:00:00 - 2026-06-21 21:00:00",
-    "log_format": "trace | statistics | stream | other",
-    "data_source": "服务/模块名称"
-  },
-  
-  "key_metrics": {
-    "request_count": 10000,
-    "success_rate": 99.5,
-    "error_rate": 0.5,
-    "operations": {
-      "operation_type_1": 5000,
-      "operation_type_2": 3000
-    }
-  },
-  
-  "behavior_patterns": [
-    {
-      "pattern_type": "操作类型 | 时间分布 | 热点识别",
-      "description": "模式描述",
-      "data": {"key": "value"},
-      "insight": "从数据中得出的洞察"
-    }
-  ],
-  
-  "system_status": {
-    "overall_status": "normal | warning | critical",
-    "potential_issues": ["潜在问题列表"],
-    "performance_trends": ["性能趋势描述"]
-  },
-  
-  "insights": [
-    {
-      "category": "业务洞察 | 优化建议 | 监控建议",
-      "content": "具体内容",
-      "priority": "high | medium | low"
-    }
-  ]
-}
-```
+# 日志分析报告
+
+## 一、日志概览
+
+**日志总数**：分析范围内的日志条目总数
+
+**时间范围**：日志覆盖的时间跨度
+
+**日志格式**：trace \| statistics \| stream \| other
+
+**数据来源**：日志对应的服务或模块
+
+---
+
+## 二、关键指标提取
+
+### 请求/操作统计
+
+| 操作类型 | 数量 | 成功率 | 失败率 |
+| :--- | :--- | :--- | :--- |
+| [操作类型] | [数量] | [成功率]% | [失败率]% |
+
+### 性能指标
+
+| 指标名称 | 数值 | 单位 |
+| :--- | :--- | :--- |
+| 平均响应时间 | [数值] | ms |
+| 最大处理时长 | [数值] | ms |
+
+### 关键业务数据
+
+**设备ID分布**：[描述]
+
+**流ID分布**：[描述]
+
+---
+
+## 三、行为模式分析
+
+### 操作类型分布
+
+| 操作类型 | 数量 | 占比 |
+| :--- | :--- | :--- |
+
+### 时间分布趋势
+
+[日志量和操作频率随时间的变化趋势描述]
+
+### 热点识别
+
+- **高频操作**：[描述]
+- **热门资源**：[描述]
+- **活跃设备**：[描述]
+
+### 异常模式
+
+[与正常模式不符的异常行为描述]
+
+---
+
+## 四、系统状态评估
+
+**整体状态**：正常 \| 异常 \| 需关注
+
+### 潜在问题
+
+- [潜在问题1]
+- [潜在问题2]
+
+### 性能趋势
+
+[系统性能的变化趋势描述]
+
+---
+
+## 五、数据洞察与建议
+
+### 业务洞察
+
+| 洞察类别 | 内容 | 优先级 |
+| :--- | :--- | :--- |
+| [业务洞察] | [具体内容] | high \| medium \| low |
+
+### 优化建议
+
+| 建议类别 | 内容 | 优先级 |
+| :--- | :--- | :--- |
+| 系统优化 \| 代码改进 \| 配置调整 | [具体建议] | high \| medium \| low |
+
+### 监控建议
+
+| 监控指标 | 建议阈值 | 告警级别 |
+| :--- | :--- | :--- |
 
 ## 分析原则
 
@@ -943,7 +1081,7 @@ class LLMClient:
 ## 注意事项
 
 - 如果日志数据不足，明确说明限制和需要进一步信息
-- 确保输出的 JSON 格式有效，便于程序解析
+- 确保输出的 Markdown 格式有效，便于程序解析
 - 中文输出，术语准确，表达专业"""
 
     def _build_user_content(
@@ -1005,7 +1143,7 @@ class LLMClient:
         if context:
             user_content += f"上下文信息:\n{context}\n\n"
 
-        user_content += "\n请分析以上日志数据并生成 JSON 格式的报告。"
+        user_content += "\n请分析以上日志数据并生成 Markdown 格式的报告。"
         return user_content
 
     async def analyze_log_chunk(
@@ -1052,6 +1190,8 @@ class LLMClient:
 
             try:
                 content = response.content.strip()
+                
+                # 移除可能的代码块标记
                 if content.startswith('```json'):
                     content = content[7:]
                 if content.startswith('```'):
@@ -1059,49 +1199,55 @@ class LLMClient:
                 if content.endswith('```'):
                     content = content[:-3]
 
-                parsed = json.loads(content.strip())
+                # 尝试解析为JSON（向后兼容）
+                try:
+                    parsed = json.loads(content.strip())
 
-                result.summary = parsed.get('summary', '')
-                result.key_errors = parsed.get('key_errors', [])
-                result.frequency_stats = parsed.get('frequency_stats', {})
-                
-                # 处理 trends：LLM 返回的可能是字典列表或字符串列表
-                trends_data = parsed.get('trends', [])
-                result.trends = []
-                for trend in trends_data:
-                    if isinstance(trend, dict):
-                        # 如果是字典，提取 description 字段
-                        description = trend.get('description', '')
-                        if description:
-                            result.trends.append(description)
+                    result.summary = parsed.get('summary', '')
+                    result.key_errors = parsed.get('key_errors', [])
+                    result.frequency_stats = parsed.get('frequency_stats', {})
+                    
+                    # 处理 trends：LLM 返回的可能是字典列表或字符串列表
+                    trends_data = parsed.get('trends', [])
+                    result.trends = []
+                    for trend in trends_data:
+                        if isinstance(trend, dict):
+                            # 如果是字典，提取 description 字段
+                            description = trend.get('description', '')
+                            if description:
+                                result.trends.append(description)
+                            else:
+                                result.trends.append(str(trend))
                         else:
+                            # 如果是字符串，直接使用
                             result.trends.append(str(trend))
-                    else:
-                        # 如果是字符串，直接使用
-                        result.trends.append(str(trend))
-                
-                result.ops_suggestions = parsed.get('ops_suggestions', [])
-                result.dev_suggestions = parsed.get('dev_suggestions', [])
-                
-                # 新增故障分析字段
-                result.timeline = parsed.get('timeline', {})
-                result.root_cause = parsed.get('root_cause', {})
-                result.causal_chain = parsed.get('causal_chain', {})
-                result.remediation = parsed.get('remediation', {})
-                result.response_actions = parsed.get('response_actions', {})
-                result.evidence_chain = parsed.get('evidence_chain', {})
+                    
+                    result.ops_suggestions = parsed.get('ops_suggestions', [])
+                    result.dev_suggestions = parsed.get('dev_suggestions', [])
+                    
+                    # 新增故障分析字段
+                    result.timeline = parsed.get('timeline', {})
+                    result.root_cause = parsed.get('root_cause', {})
+                    result.causal_chain = parsed.get('causal_chain', {})
+                    result.remediation = parsed.get('remediation', {})
+                    result.response_actions = parsed.get('response_actions', {})
+                    result.evidence_chain = parsed.get('evidence_chain', {})
 
-                logger.info(f"[Chunk #{chunk_id}] 成功解析 LLM 响应")
-                logger.info(f"  Summary: {result.summary[:100]}...")
-                logger.info(f"  Key Errors Count: {len(result.key_errors)}")
-                logger.info(f"  Trends Count: {len(result.trends)}")
-                logger.info(f"  Ops Suggestions Count: {len(result.ops_suggestions)}")
-                logger.info(f"  Dev Suggestions Count: {len(result.dev_suggestions)}")
-                logger.info(f"  Timeline Events: {len(result.timeline.get('key_events', [])) if isinstance(result.timeline, dict) else 0}")
-                logger.info(f"  Remediation Categories: {len(result.remediation) if isinstance(result.remediation, dict) else 0}")
+                    logger.info(f"[Chunk #{chunk_id}] 成功解析 LLM 响应 (JSON格式)")
+                    logger.info(f"  Summary: {result.summary[:100]}...")
+                    logger.info(f"  Key Errors Count: {len(result.key_errors)}")
+                    logger.info(f"  Trends Count: {len(result.trends)}")
 
-            except json.JSONDecodeError as e:
-                logger.error(f"[Chunk #{chunk_id}] JSON 解析失败：{e}")
+                except json.JSONDecodeError:
+                    # 如果不是JSON格式，直接使用Markdown内容
+                    result.summary = content[:200] + '...' if len(content) > 200 else content
+                    result.raw_content = content
+                    
+                    logger.info(f"[Chunk #{chunk_id}] LLM 响应为 Markdown 格式")
+                    logger.info(f"  Content Preview: {content[:100]}...")
+
+            except Exception as e:
+                logger.error(f"[Chunk #{chunk_id}] 解析失败：{e}")
                 result.summary = f"解析 LLM 响应失败：{str(e)}"
         else:
             logger.error(f"[Chunk #{chunk_id}] LLM 调用失败：{response.error}")
@@ -1571,6 +1717,8 @@ class LLMClient:
 
             try:
                 content = response.content.strip()
+                
+                # 移除可能的代码块标记
                 if content.startswith('```json'):
                     content = content[7:]
                 if content.startswith('```'):
@@ -1578,50 +1726,49 @@ class LLMClient:
                 if content.endswith('```'):
                     content = content[:-3]
 
-                parsed = json.loads(content.strip())
-
-                result.summary = parsed.get('summary', '')
-                result.key_errors = parsed.get('key_errors', [])
-                result.frequency_stats = parsed.get('frequency_stats', {})
-                
-                # 处理 trends：LLM 返回的可能是字典列表或字符串列表
-                trends_data = parsed.get('trends', [])
-                result.trends = []
-                for trend in trends_data:
-                    if isinstance(trend, dict):
-                        # 如果是字典，提取 description 字段或拼接信息
-                        description = trend.get('description', '')
-                        if description:
-                            result.trends.append(description)
+                # 尝试解析为JSON（向后兼容）
+                try:
+                    parsed = json.loads(content.strip())
+                    result.summary = parsed.get('summary', '')
+                    result.key_errors = parsed.get('key_errors', [])
+                    result.frequency_stats = parsed.get('frequency_stats', {})
+                    
+                    trends_data = parsed.get('trends', [])
+                    result.trends = []
+                    for trend in trends_data:
+                        if isinstance(trend, dict):
+                            description = trend.get('description', '')
+                            if description:
+                                result.trends.append(description)
+                            else:
+                                result.trends.append(str(trend))
                         else:
                             result.trends.append(str(trend))
-                    else:
-                        # 如果是字符串，直接使用
-                        result.trends.append(str(trend))
-                
-                result.ops_suggestions = parsed.get('ops_suggestions', [])
-                result.dev_suggestions = parsed.get('dev_suggestions', [])
-                
-                # 故障深度分析字段，与单 chunk 分析保持一致
-                result.timeline = parsed.get('timeline', {})
-                result.root_cause = parsed.get('root_cause', {})
-                result.causal_chain = parsed.get('causal_chain', {})
-                result.remediation = parsed.get('remediation', {})
-                result.response_actions = parsed.get('response_actions', {})
-                result.evidence_chain = parsed.get('evidence_chain', {})
+                    
+                    result.ops_suggestions = parsed.get('ops_suggestions', [])
+                    result.dev_suggestions = parsed.get('dev_suggestions', [])
+                    result.timeline = parsed.get('timeline', {})
+                    result.root_cause = parsed.get('root_cause', {})
+                    result.causal_chain = parsed.get('causal_chain', {})
+                    result.remediation = parsed.get('remediation', {})
+                    result.response_actions = parsed.get('response_actions', {})
+                    result.evidence_chain = parsed.get('evidence_chain', {})
 
-                logger.info(f"[Merged Analysis] 成功解析 LLM 响应")
-                logger.info(f"  Summary: {result.summary[:100]}...")
-                logger.info(f"  Key Errors Count: {len(result.key_errors)}")
-                logger.info(f"  Trends Count: {len(result.trends)}")
-                logger.info(f"  Ops Suggestions Count: {len(result.ops_suggestions)}")
-                logger.info(f"  Dev Suggestions Count: {len(result.dev_suggestions)}")
-                logger.info(f"  Timeline Events: {len(result.timeline.get('key_events', [])) if isinstance(result.timeline, dict) else 0}")
-                logger.info(f"  Remediation Categories: {len(result.remediation) if isinstance(result.remediation, dict) else 0}")
-                logger.info(f"  Trends Type: {type(result.trends[0]) if result.trends else 'empty'}")
+                    logger.info(f"[Merged Analysis] 成功解析 LLM 响应 (JSON格式)")
+                    logger.info(f"  Summary: {result.summary[:100]}...")
+                    logger.info(f"  Key Errors Count: {len(result.key_errors)}")
+                    logger.info(f"  Trends Count: {len(result.trends)}")
 
-            except json.JSONDecodeError as e:
-                logger.error(f"[Merged Analysis] JSON 解析失败：{e}")
+                except json.JSONDecodeError:
+                    # 如果不是JSON格式，直接使用Markdown内容
+                    result.summary = content[:200] + '...' if len(content) > 200 else content
+                    result.raw_content = content
+                    
+                    logger.info(f"[Merged Analysis] LLM 响应为 Markdown 格式")
+                    logger.info(f"  Content Preview: {content[:100]}...")
+
+            except Exception as e:
+                logger.error(f"[Merged Analysis] 解析失败：{e}")
                 result.summary = f"解析 LLM 响应失败：{str(e)}"
         else:
             logger.error(f"[Merged Analysis] LLM 调用失败：{response.error}")

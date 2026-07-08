@@ -1,7 +1,7 @@
-# Log Analyzer API 接口文档 (v2.6.0 - 完整版本)
+# Log Analyzer API 接口文档 (v2.7.1 - 完整版本)
 
-> 版本: v2.6.0
-> 更新日期: 2026-06-05
+> 版本: v2.7.1
+> 更新日期: 2026-07-08
 > 基础URL: `http://localhost:8000`
 
 ---
@@ -23,36 +23,39 @@
    - [POST /api/process - 开始处理日志文件（统一接口）](#41-开始处理日志文件统一接口)
 5. [任务管理接口](#5-任务管理接口)
    - [GET /api/task/{task_id} - 获取任务状态](#51-获取任务状态)
-6. [报告接口](#6-报告接口)
-   - [GET /api/reports - 获取报告列表](#61-获取报告列表)
-   - [GET /api/report/download/{report_name} - 下载报告](#62-下载报告)
-   - [DELETE /api/report/{report_name} - 删除报告](#63-删除报告)
-7. [历史报告 CRUD 接口](#7-历史报告-crud-接口)
-   - [POST /api/history/reports - 创建历史报告记录](#71-创建历史报告记录)
-   - [GET /api/history/reports - 获取历史报告列表](#72-获取历史报告列表)
-   - [GET /api/history/reports/{report_id} - 获取单个报告详情](#73-获取单个报告详情)
-   - [PUT /api/history/reports/{report_id} - 更新报告记录](#74-更新报告记录)
-   - [GET /api/history/reports/search - 搜索历史报告](#75-搜索历史报告)
-   - [DELETE /api/history/reports/{report_id} - 删除历史记录](#76-删除历史记录)
-8. [数据备份接口](#8-数据备份接口)
-   - [POST /api/backup/create - 创建备份](#81-创建备份)
-   - [POST /api/backup/export - 导出用户数据](#82-导出用户数据)
-   - [POST /api/backup/import - 导入用户数据](#83-导入用户数据)
-9. [用户操作历史记录接口](#9-用户操作历史记录接口)
-   - [POST /api/history/actions - 创建操作记录](#91-创建操作记录)
-   - [GET /api/history/actions - 获取操作记录列表](#92-获取操作记录列表)
-   - [GET /api/history/actions/types - 获取操作类型列表](#93-获取操作类型列表)
-   - [GET /api/history/actions/count - 获取操作统计](#94-获取操作统计)
-   - [GET /api/history/actions/{action_id} - 获取单个操作记录](#95-获取单个操作记录)
-   - [DELETE /api/history/actions/{action_id} - 删除操作记录](#96-删除操作记录)
-   - [DELETE /api/history/actions/cleanup - 清理操作记录](#97-清理操作记录)
-10. [系统接口](#10-系统接口)
-    - [GET /api/health - 健康检查](#101-健康检查)
-    - [GET /api/system/config - 获取系统配置](#102-获取系统配置)
-    - [POST /api/initialize - 系统初始化](#103-系统初始化)
-11. [错误码定义](#11-错误码定义)
-12. [数据隔离与存储方案](#12-数据隔离与存储方案)
-13. [接口调用示例](#13-接口调用示例)
+   - [POST /api/task/{task_id}/cancel - 取消任务](#52-取消任务)
+6. [流式输出接口](#6-流式输出接口)
+   - [GET /api/stream/{task_id} - 流式分析结果（SSE）](#61-流式分析结果sse)
+7. [报告接口](#7-报告接口)
+   - [GET /api/reports - 获取报告列表](#71-获取报告列表)
+   - [GET /api/report/download/{report_name} - 下载报告](#72-下载报告)
+   - [DELETE /api/report/{report_name} - 删除报告](#73-删除报告)
+8. [历史报告 CRUD 接口](#8-历史报告-crud-接口)
+   - [POST /api/history/reports - 创建历史报告记录](#81-创建历史报告记录)
+   - [GET /api/history/reports - 获取历史报告列表](#82-获取历史报告列表)
+   - [GET /api/history/reports/{report_id} - 获取单个报告详情](#83-获取单个报告详情)
+   - [PUT /api/history/reports/{report_id} - 更新报告记录](#84-更新报告记录)
+   - [GET /api/history/reports/search - 搜索历史报告](#85-搜索历史报告)
+   - [DELETE /api/history/reports/{report_id} - 删除历史记录](#86-删除历史记录)
+9. [数据备份接口](#9-数据备份接口)
+   - [POST /api/backup/create - 创建备份](#91-创建备份)
+   - [POST /api/backup/export - 导出用户数据](#92-导出用户数据)
+   - [POST /api/backup/import - 导入用户数据](#93-导入用户数据)
+10. [用户操作历史记录接口](#10-用户操作历史记录接口)
+    - [POST /api/history/actions - 创建操作记录](#101-创建操作记录)
+    - [GET /api/history/actions - 获取操作记录列表](#102-获取操作记录列表)
+    - [GET /api/history/actions/types - 获取操作类型列表](#103-获取操作类型列表)
+    - [GET /api/history/actions/count - 获取操作统计](#104-获取操作统计)
+    - [GET /api/history/actions/{action_id} - 获取单个操作记录](#105-获取单个操作记录)
+    - [DELETE /api/history/actions/{action_id} - 删除操作记录](#106-删除操作记录)
+    - [DELETE /api/history/actions/cleanup - 清理操作记录](#107-清理操作记录)
+11. [系统接口](#11-系统接口)
+    - [GET /api/health - 健康检查](#111-健康检查)
+    - [GET /api/system/config - 获取系统配置](#112-获取系统配置)
+    - [POST /api/initialize - 系统初始化](#113-系统初始化)
+12. [错误码定义](#12-错误码定义)
+13. [数据隔离与存储方案](#13-数据隔离与存储方案)
+14. [接口调用示例](#14-接口调用示例)
 
 ---
 
@@ -561,7 +564,135 @@ X-User_Name: user_001
 
 ---
 
-## 6. 报告接口
+## 6. 流式输出接口
+
+### 6.1 流式分析结果（SSE）
+
+通过 Server-Sent Events (SSE) 实时接收日志分析过程中的流式输出内容。该接口用于在分析过程中实时展示LLM返回的分析结果。
+
+**请求**
+```http
+GET /api/stream/{task_id}?user_id=user_001
+```
+
+**路径参数**
+
+| 参数 | 类型 | 说明 |
+|------|------|------|
+| task_id | string | 任务ID |
+
+**查询参数**
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|--------|------|
+| user_id | string | 是 | - | 用户ID，用于身份验证 |
+
+**成功响应**
+
+返回 `text/event-stream` 格式的SSE流，包含以下事件类型：
+
+| 事件类型 | 说明 | 数据格式 |
+|----------|------|---------|
+| `content` | 流式内容片段 | JSON对象，包含timestamp、content等字段 |
+| `progress` | 分析进度更新 | JSON对象，包含进度百分比 |
+| `report_ready` | 报告生成完成 | JSON对象，包含报告信息 |
+| `error` | 错误信息 | 错误描述文本 |
+
+**content 事件示例**
+```
+event: content
+data: {"timestamp": "2026-07-07T10:30:00.123456", "content": "## 日志分析报告\n\n### 1. 概览\n\n本次分析共处理了 10000 条日志记录...", "file_index": 0, "chunk_index": 0}
+```
+
+**progress 事件示例**
+```
+event: progress
+data: {"progress": 50.0, "message": "正在分析第 3/5 块日志"}
+```
+
+**report_ready 事件示例**
+```
+event: report_ready
+data: {"task_id": "user_001_20260707_103000_123456", "status": "completed", "reports": ["/users/user_001/reports/report_error.log_20260707_103000.md", "/users/user_001/reports/report_error.log_20260707_103000.html"], "message": "分析完成"}
+```
+
+**error 事件示例**
+```
+event: error
+data: {"error": "LLM调用超时", "task_id": "user_001_20260707_103000_123456"}
+```
+
+**数据字段说明**
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| timestamp | string | 内容接收时间（ISO格式） |
+| content | string | LLM返回的Markdown格式内容片段 |
+| file_index | int | 当前处理的文件索引 |
+| chunk_index | int | 当前处理的分块索引 |
+
+**使用示例 - JavaScript**
+```javascript
+const eventSource = new EventSource(`/api/stream/${taskId}?user_id=${userId}`);
+
+eventSource.addEventListener('content', (event) => {
+    const data = JSON.parse(event.data);
+    console.log('收到内容:', data.content);
+    // 实时更新UI
+});
+
+eventSource.addEventListener('progress', (event) => {
+    const data = JSON.parse(event.data);
+    console.log('进度:', data.progress + '%');
+});
+
+eventSource.addEventListener('report_ready', (event) => {
+    const data = JSON.parse(event.data);
+    console.log('报告完成:', data.reports);
+    eventSource.close();
+});
+
+eventSource.addEventListener('error', (event) => {
+    console.error('流式连接错误');
+    eventSource.close();
+});
+```
+
+**使用示例 - Python**
+```python
+import requests
+import json
+
+def stream_results(task_id, user_id):
+    url = f'http://localhost:8000/api/stream/{task_id}?user_id={user_id}'
+    with requests.get(url, stream=True) as response:
+        for line in response.iter_lines():
+            if line:
+                decoded = line.decode('utf-8')
+                if decoded.startswith('event: '):
+                    event_type = decoded.split('event: ')[1].strip()
+                elif decoded.startswith('data: '):
+                    data = json.loads(decoded.split('data: ')[1])
+                    if event_type == 'content':
+                        print(f"[内容] {data['content'][:50]}...")
+                    elif event_type == 'progress':
+                        print(f"[进度] {data['progress']}%")
+                    elif event_type == 'report_ready':
+                        print(f"[完成] {data['message']}")
+                        break
+```
+
+**注意事项**
+
+1. **连接保持**：SSE连接会持续保持直到任务完成或出错
+2. **重连机制**：浏览器EventSource默认支持自动重连，间隔约3秒
+3. **内容格式**：LLM返回内容为Markdown格式，需前端渲染展示
+4. **并发限制**：每个任务只能有一个流式连接
+5. **超时处理**：建议前端设置5分钟超时，超时后重新连接
+
+---
+
+## 7. 报告接口
 
 ### 报告数量限制
 > 系统自动管理存储空间，超出限制时自动清理旧文件：
@@ -1536,3 +1667,89 @@ if __name__ == '__main__':
     # 轮询任务状态
     poll_task(task_id)
 ```
+
+---
+
+## 14. 版本变更记录
+
+### v2.7.1 (2026-07-08)
+
+#### 修复内容
+
+| 问题 | 修复描述 | 影响模块 |
+|------|---------|---------|
+| 流式输出截断 | 移除 `stream_content` 数组长度限制，确保完整输出所有流式内容 | web/app.py |
+| Markdown表格转换（后端） | 优化 `markdown_to_html` 函数，添加 `tables`、`nl2br`、`fenced_code`、`sane_lists`、`toc`、`smarty` 等扩展 | report/generator.py |
+| Markdown表格转换（前端-流式输出） | 优化前端 `markdownToHtml` 函数，添加完整的表格转换逻辑和内联样式 | web/static/index.html |
+| Markdown表格转换（前端-报告预览） | 修复历史报告预览中 `markdownToHtml` 函数缺少表格转换的问题 | web/static/index.html |
+| HTML报告表格样式 | 添加专门的表格CSS样式（`.summary-text table`），设置边框、padding、背景色、hover效果等 | report/generator.py |
+| 总体摘要错误 | 修改 `_generate_summary` 方法，提取Markdown内容第一段作为摘要（限制200字符），并在HTML模板中应用Markdown转换 | report/generator.py |
+| 流式输出Markdown渲染 | 前端 `markdownToHtml` 函数添加完整的Markdown元素支持（标题、粗体、斜体、列表、代码块、表格、引用、链接、分割线） | web/static/index.html |
+| 各section数据缺失 | 当没有JSON解析数据但有 `raw_content` 时，提示用户查看AI分析报告部分 | report/generator.py |
+
+#### 接口变更
+
+| 接口 | 变更类型 | 说明 |
+|------|---------|------|
+| `/api/stream/{task_id}` | 优化 | 移除流式内容长度限制，支持完整输出 |
+
+#### 内容格式变更
+
+| 格式 | 变更描述 |
+|------|---------|
+| LLM输出 | 从JSON格式改为Markdown格式 |
+| 报告内容 | 支持Markdown表格、代码块、引用等格式 |
+| 流式输出 | 返回Markdown格式内容，前端实时渲染 |
+| 表格样式 | 统一表格样式，采用苹果风格设计（圆角、阴影、悬停高亮） |
+| 前端渲染 | 统一流式输出和报告预览的Markdown渲染效果 |
+
+### v2.7.0 (2026-07-07)
+
+#### 新增功能
+
+| 功能 | 说明 |
+|------|------|
+| 流式输出 | 新增 `GET /api/stream/{task_id}` SSE端点，实时接收分析结果 |
+| Markdown格式支持 | LLM输出改为Markdown格式，报告内容更加丰富 |
+| 前端实时渲染 | 添加 `marked.js` 实现ChatGPT风格的实时Markdown渲染 |
+
+#### 接口变更
+
+| 接口 | 变更类型 | 说明 |
+|------|---------|------|
+| `/api/stream/{task_id}` | 新增 | SSE流式输出接口 |
+
+---
+
+## 15. 常见问题
+
+### Q1: 流式输出不显示内容？
+
+**A:** 检查以下几点：
+1. 确认任务正在处理中（状态为 `processing`）
+2. 确认使用LLM模式（`use_llm=true`），规则模式不支持流式输出
+3. 检查浏览器Console是否有错误
+4. 查看服务器日志 `logs/20260708/web_*.log`
+
+### Q2: Markdown表格在报告中显示异常？
+
+**A:** 系统已全面优化表格转换（v2.7.1）：
+1. **后端报告生成**：Python端使用 `python-markdown` 库的 `tables` 扩展
+2. **HTML报告样式**：添加专门的表格CSS样式（`.summary-text table`），包括圆角、阴影、悬停高亮等苹果风格设计
+3. **前端流式输出**：`markdownToHtml` 函数支持完整的表格转换，带内联样式
+4. **前端报告预览**：修复历史报告预览中的表格转换问题
+5. **支持的表格语法**：标准Markdown表格，包括表头、分隔线和数据行
+
+### Q3: 报告中的总体摘要显示不正确？
+
+**A:** v2.7.1已修复此问题：
+1. 从Markdown内容中提取第一段作为摘要
+2. 限制摘要长度为200字符
+3. 在HTML模板中对摘要应用Markdown转换
+
+### Q4: 流式输出和报告预览的Markdown渲染效果不一致？
+
+**A:** v2.7.1已统一前端Markdown渲染效果：
+1. 流式输出和报告预览使用相同的 `markdownToHtml` 函数逻辑
+2. 支持完整的Markdown元素：标题、粗体、斜体、列表、代码块、表格、引用、链接、分割线
+3. 所有元素采用统一的苹果风格设计，与整体UI保持一致

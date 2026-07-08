@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Markdown表格渲染测试</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f7;
+            margin: 0;
+            padding: 20px;
+        }
+        .test-container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: #fff;
+            border-radius: 16px;
+            padding: 30px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+        }
+        h1 {
+            text-align: center;
+            color: #1d1d1f;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 20px;
+            background: #fafafa;
+            border-radius: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="test-container">
+        <h1>Markdown 表格渲染测试</h1>
+        <div id="result" class="result">加载中...</div>
+    </div>
+
+    <script>
+        function markdownToHtml(markdown) {
+            if (!markdown) return '<p style="color:#6e6e73;">暂无内容</p>';
+            
+            const lines = markdown.split('\n');
+            const html = [];
+            let i = 0;
+            
+            const tableStyle = 'width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.08);';
+            const thStyle = 'background:#f5f5f7;padding:12px 16px;text-align:left;font-weight:600;font-size:12px;color:#6e6e73;text-transform:uppercase;letter-spacing:0.05em;border-bottom:2px solid #e5e5e5;white-space:nowrap;';
+            const tdStyle = 'padding:12px 16px;color:#1d1d1f;border-bottom:1px solid #f0f0f0;vertical-align:top;word-break:break-word;line-height:1.6;';
+            
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+            
+            function parseInline(text) {
+                let result = escapeHtml(text);
+                
+                result = result.replace(/\*\*(.+?)\*\*/g, '<strong style="font-weight:600;color:#1d1d1f;">$1</strong>');
+                result = result.replace(/\*(.+?)\*/g, '<em style="font-style:italic;">$1</em>');
+                result = result.replace(/`([^`]+)`/g, '<code style="background:#f5f5f7;padding:2px 8px;border-radius:6px;font-family:SF Mono,Menlo,monospace;font-size:12px;color:#1d1d1f;">$1</code>');
+                result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" style="color:#007AFF;text-decoration:none;">$1</a>');
+                
+                return result;
+            }
+            
+            function parseTableRow(line) {
+                const cells = [];
+                let cell = '';
+                let inPipe = false;
+                
+                for (let j = 0; j < line.length; j++) {
+                    const char = line[j];
+                    if (char === '|') {
+                        cells.push(cell.trim());
+                        cell = '';
+                        inPipe = true;
+                    } else {
+                        cell += char;
+                    }
+                }
+                if (cell.trim()) {
+                    cells.push(cell.trim());
+                }
+                
+                return cells;
+            }
+            
+            function isSeparatorLine(line) {
+                return /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line);
+            }
+            
+            while (i < lines.length) {
+                const line = lines[i];
+                const trimmed = line.trim();
+                
+                if (!trimmed) {
+                    html.push('');
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.startsWith('#')) {
+                    let level = 0;
+                    while (trimmed[level] === '#') level++;
+                    const text = trimmed.slice(level).trim();
+                    const styles = {
+                        1: 'font-size:22px;font-weight:600;color:#1d1d1f;margin:24px 0 16px;text-align:center;',
+                        2: 'font-size:18px;font-weight:600;color:#1d1d1f;margin:24px 0 16px;padding-bottom:8px;border-bottom:1px solid #e5e5e5;',
+                        3: 'font-size:16px;font-weight:600;color:#1d1d1f;margin:20px 0 12px;',
+                        4: 'font-size:15px;font-weight:600;color:#1d1d1f;margin:16px 0 10px;',
+                        5: 'font-size:14px;font-weight:600;color:#1d1d1f;margin:14px 0 8px;',
+                        6: 'font-size:13px;font-weight:600;color:#1d1d1f;margin:12px 0 8px;'
+                    };
+                    html.push(`<h${level} style="${styles[level] || styles[3]}">${parseInline(text)}</h${level}>`);
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.startsWith('```')) {
+                    const lang = trimmed.slice(3).trim();
+                    const codeLines = [];
+                    i++;
+                    while (i < lines.length && !lines[i].trim().startsWith('```')) {
+                        codeLines.push(lines[i]);
+                        i++;
+                    }
+                    i++;
+                    const code = escapeHtml(codeLines.join('\n'));
+                    html.push(`<pre style="background:#1d1d1f;color:#f5f5f7;padding:16px 20px;border-radius:12px;overflow-x:auto;margin:16px 0;font-family:SF Mono,Menlo,monospace;font-size:12px;line-height:1.7;"><code>${code}</code></pre>`);
+                    continue;
+                }
+                
+                if (trimmed.startsWith('>')) {
+                    const quoteLines = [];
+                    while (i < lines.length && lines[i].trim().startsWith('>')) {
+                        quoteLines.push(lines[i].trim().slice(1).trim());
+                        i++;
+                    }
+                    const quoteText = parseInline(quoteLines.join(' '));
+                    html.push(`<blockquote style="border-left:4px solid #007AFF;margin:16px 0;padding:12px 16px;background:rgba(0,122,255,0.05);border-radius:0 8px 8px 0;color:#6e6e73;font-style:italic;line-height:1.7;">${quoteText}</blockquote>`);
+                    continue;
+                }
+                
+                if (/^---+$/.test(trimmed)) {
+                    html.push('<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0;">');
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.includes('|') && (i + 1 < lines.length) && isSeparatorLine(lines[i + 1])) {
+                    const headerCells = parseTableRow(line);
+                    const sepLine = lines[i + 1];
+                    const sepCells = parseTableRow(sepLine);
+                    
+                    const alignments = sepCells.map(cell => {
+                        const left = cell.startsWith(':');
+                        const right = cell.endsWith(':');
+                        if (left && right) return 'center';
+                        if (right) return 'right';
+                        return 'left';
+                    });
+                    
+                    i += 2;
+                    
+                    const bodyRows = [];
+                    while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim()) {
+                        const rowCells = parseTableRow(lines[i]);
+                        if (rowCells.length > 1) {
+                            bodyRows.push(rowCells);
+                            i++;
+                        } else {
+                            break;
+                        }
+                    }
+                    
+                    let tableHtml = `<div style="overflow-x:auto;margin:16px 0;"><table style="${tableStyle}"><thead><tr>`;
+                    
+                    headerCells.forEach((cell, idx) => {
+                        const align = alignments[idx] || 'left';
+                        const alignStyle = `text-align:${align};`;
+                        tableHtml += `<th style="${thStyle}${alignStyle}">${parseInline(cell)}</th>`;
+                    });
+                    
+                    tableHtml += '</tr></thead><tbody>';
+                    
+                    bodyRows.forEach((row, rowIdx) => {
+                        const rowBg = rowIdx % 2 === 1 ? 'background:#fafafa;' : '';
+                        tableHtml += `<tr style="${rowBg}">`;
+                        row.forEach((cell, idx) => {
+                            const align = alignments[idx] || 'left';
+                            const alignStyle = `text-align:${align};`;
+                            tableHtml += `<td style="${tdStyle}${alignStyle}">${parseInline(cell)}</td>`;
+                        });
+                        tableHtml += '</tr>';
+                    });
+                    
+                    tableHtml += '</tbody></table></div>';
+                    html.push(tableHtml);
+                    continue;
+                }
+                
+                if (/^\s*[-*+]\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                        const itemText = lines[i].replace(/^\s*[-*+]\s+/, '').trim();
+                        items.push(parseInline(itemText));
+                        i++;
+                    }
+                    const itemsHtml = items.map(item => `<li style="margin:8px 0;line-height:1.7;font-size:14px;color:#1d1d1f;">${item}</li>`).join('');
+                    html.push(`<ul style="margin:16px 0;padding-left:24px;list-style:disc;">${itemsHtml}</ul>`);
+                    continue;
+                }
+                
+                if (/^\s*\d+\.\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                        const itemText = lines[i].replace(/^\s*\d+\.\s+/, '').trim();
+                        items.push(parseInline(itemText));
+                        i++;
+                    }
+                    const itemsHtml = items.map(item => `<li style="margin:8px 0;line-height:1.7;font-size:14px;color:#1d1d1f;">${item}</li>`).join('');
+                    html.push(`<ol style="margin:16px 0;padding-left:24px;list-style:decimal;">${itemsHtml}</ol>`);
+                    continue;
+                }
+                
+                html.push(`<p style="margin:12px 0;line-height:1.75;font-size:14px;color:#1d1d1f;">${parseInline(trimmed)}</p>`);
+                i++;
+            }
+            
+            return `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;">${html.join('\n')}</div>`;
+        }
+
+        const testMarkdown = `# 表格格式测试报告
+
+## 一、简单表格
+
+| 项目 | 数量 | 占比 |
+|------|------|------|
+| 错误日志 | 1,234 | 12.3% |
+| 警告日志 | 3,456 | 34.5% |
+| 信息日志 | 5,310 | 53.2% |
+
+## 二、多列表格
+
+| 序号 | 错误类型 | 发生次数 | 严重程度 | 首次出现时间 |
+|------|---------|---------|---------|-------------|
+| 1 | NullPointerException | 256 | 高 | 2026-07-08 09:15:23 |
+| 2 | SQLException | 128 | 高 | 2026-07-08 10:22:45 |
+| 3 | TimeoutException | 89 | 中 | 2026-07-08 11:05:12 |
+
+## 三、含特殊字符的表格
+
+| 特殊字符类型 | 示例 | 说明 |
+|-------------|------|------|
+| 代码标记 | \`error_code\` | 行内代码格式 |
+| 粗体文本 | **严重错误** | 粗体强调 |
+| 斜体文本 | *注意事项* | 斜体强调 |
+| 链接 | [查看详情](https://example.com) | 超链接 |
+| 尖括号 | <tag> | HTML标签 |
+
+## 四、不同对齐方式
+
+| 左对齐 | 居中对齐 | 右对齐 |
+|:-------|:--------:|-------:|
+| 内容A | 内容B | 内容C |
+| 较长的内容D | 内容E | 内容F |
+
+## 五、长内容换行
+
+| 字段名 | 描述 |
+|--------|------|
+| error_message | 错误消息的详细描述，包含完整的错误堆栈信息和上下文数据，帮助开发人员快速定位问题根源 |
+| suggestion | 针对该错误的修复建议，包括可能的原因和解决方案 |
+
+> 💡 以上表格均已正确渲染，支持斑马纹、悬停高亮、自动换行等特性。
+`;
+
+        document.getElementById('result').innerHTML = markdownToHtml(testMarkdown);
+    </script>
+</body>
+</html>

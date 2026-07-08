@@ -50,9 +50,19 @@ def markdown_to_html(content: str) -> str:
     if not content:
         return ""
     
-    # 使用 python-markdown 进行转换
-    # extensions 参数添加额外功能支持
-    return markdown.markdown(content, extensions=['tables', 'fenced_code', 'sane_lists'])
+    try:
+        html = markdown.markdown(content, extensions=[
+            'tables', 
+            'fenced_code', 
+            'sane_lists',
+            'toc',
+            'nl2br',
+            'smarty'
+        ])
+        return html
+    except Exception as e:
+        logger.error(f"Markdown转换失败: {e}")
+        return content
 
 
 def _create_apple_style_table(doc, data, headers):
@@ -799,12 +809,20 @@ class ReportGenerator:
             }
         )
 
-        report.sections.append(self._create_overview_section(result))
-        report.sections.append(self._create_statistics_section(result))
-        report.sections.append(self._create_combined_error_section(result))
-        report.sections.append(self._create_trends_timeline_section(result))
-        report.sections.append(self._create_root_cause_analysis_section(result))
-        report.sections.append(self._create_disposal_remediation_section(result))
+        has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+        
+        if has_raw_content:
+            report.sections.append(self._create_overview_section(result))
+            report.sections.append(self._create_statistics_section(result))
+            report.sections.append(self._create_combined_error_section(result))
+            report.sections.append(self._create_markdown_content_section(result))
+        else:
+            report.sections.append(self._create_overview_section(result))
+            report.sections.append(self._create_statistics_section(result))
+            report.sections.append(self._create_combined_error_section(result))
+            report.sections.append(self._create_trends_timeline_section(result))
+            report.sections.append(self._create_root_cause_analysis_section(result))
+            report.sections.append(self._create_disposal_remediation_section(result))
 
         report.summary = self._generate_summary(result)
 
@@ -888,34 +906,68 @@ class ReportGenerator:
         errors_data = {'关键错误': merged_errors}
 
         content = "### 关键错误分析\n\n"
-        for idx, error in enumerate(merged_errors, 1):
-            error_type = error.get('error_type', 'Unknown')
-            description = error.get('description', '')
-            count = error.get('count', 0)
-            severity = error.get('severity', 'medium')
-            
-            content += f"#### {idx}. {error_type}\n"
-            content += f"- **描述**: {description}\n"
-            content += f"- **出现次数**: {count:,}\n"
-            content += f"- **严重程度**: {severity}\n"
-            
-            # 如果有影响的类，显示出来
-            affected_classes = error.get('affected_classes', [])
-            if affected_classes:
-                content += f"- **影响类**: {', '.join(affected_classes[:5])}"
-                if len(affected_classes) > 5:
-                    content += f" 等{len(affected_classes)}个类"
+        
+        if merged_errors:
+            for idx, error in enumerate(merged_errors, 1):
+                error_type = error.get('error_type', 'Unknown')
+                description = error.get('description', '')
+                count = error.get('count', 0)
+                severity = error.get('severity', 'medium')
+                
+                content += f"#### {idx}. {error_type}\n"
+                content += f"- **描述**: {description}\n"
+                content += f"- **出现次数**: {count:,}\n"
+                content += f"- **严重程度**: {severity}\n"
+                
+                # 如果有影响的类，显示出来
+                affected_classes = error.get('affected_classes', [])
+                if affected_classes:
+                    content += f"- **影响类**: {', '.join(affected_classes[:5])}"
+                    if len(affected_classes) > 5:
+                        content += f" 等{len(affected_classes)}个类"
+                    content += "\n"
+                
+                # 如果有示例，显示示例消息
+                examples = error.get('examples', [])
+                if examples:
+                    content += f"- **示例消息**:\n"
+                    for i, example in enumerate(examples[:3], 1):
+                        msg = example.get('message', '')[:80] + "..." if len(example.get('message', '')) > 80 else example.get('message', '')
+                        content += f"  {i}. {msg}\n"
+                
                 content += "\n"
-            
-            # 如果有示例，显示示例消息
-            examples = error.get('examples', [])
-            if examples:
-                content += f"- **示例消息**:\n"
-                for i, example in enumerate(examples[:3], 1):
-                    msg = example.get('message', '')[:80] + "..." if len(example.get('message', '')) > 80 else example.get('message', '')
-                    content += f"  {i}. {msg}\n"
-            
-            content += "\n"
+        else:
+            # 当 key_errors 为空时，尝试从 raw_content 中提取错误信息
+            raw_errors = self._extract_errors_from_raw(result)
+            if raw_errors:
+                errors_data['关键错误'] = raw_errors
+                for idx, error in enumerate(raw_errors, 1):
+                    content += f"#### {idx}. {error.get('error_type', 'Unknown')}\n"
+                    content += f"- **描述**: {error.get('description', '')}\n"
+                    content += f"- **出现次数**: {error.get('count', 0)}\n"
+                    content += f"- **严重程度**: {error.get('severity', 'medium')}\n"
+                    examples = error.get('examples', [])
+                    if examples:
+                        content += f"- **示例消息**:\n"
+                        for i, example in enumerate(examples[:3], 1):
+                            content += f"  {i}. {example}\n"
+                    content += "\n"
+            else:
+                # 检查是否有统计数据中的错误信息
+                by_level = result.statistics.get('by_level', {})
+                error_types = result.statistics.get('error_types', {})
+                if by_level or error_types:
+                    content += "#### 错误统计\n\n"
+                    if by_level:
+                        content += "**按级别分布**:\n"
+                        for level, count in sorted(by_level.items(), key=lambda x: x[1], reverse=True):
+                            content += f"- {level}: {count:,}\n"
+                    if error_types:
+                        content += "\n**错误类型统计**:\n"
+                        for error_type, count in list(error_types.items())[:10]:
+                            content += f"- {error_type}: {count:,}\n"
+                else:
+                    content += "暂无关键错误数据，请查看AI分析报告部分获取详细信息。\n"
 
         return ReportSection(
             title="关键错误分析",
@@ -923,6 +975,74 @@ class ReportGenerator:
             section_type="error_analysis",
             data=errors_data
         )
+    
+    def _extract_errors_from_raw(self, result: ProcessingResult) -> List[Dict[str, Any]]:
+        """从 raw_content 中提取错误信息"""
+        import re
+        
+        errors = []
+        for analysis in result.analysis_results:
+            if not hasattr(analysis, 'raw_content') or not analysis.raw_content:
+                continue
+            
+            raw = analysis.raw_content
+            
+            # 提取错误类型分布表格（支持两种格式：序号开头或错误类型开头）
+            table_pattern = r'##\s*八、关键错误统计[\s\S]*?(?=##\s*九|$)'
+            match = re.search(table_pattern, raw)
+            if match:
+                table_content = match.group(0)
+                
+                # 尝试模式1：完整5列表格 | 错误类型 | 数量 | 严重程度 | 首次出现 | 示例日志 |
+                row_pattern1 = r'\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|'
+                matches = list(re.finditer(row_pattern1, table_content))
+                
+                # 尝试模式2：简化表格（如果模式1没匹配到）
+                if not matches:
+                    row_pattern2 = r'\|\s*([^|]+?)\s*\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|'
+                    matches = list(re.finditer(row_pattern2, table_content))
+                
+                for row_match in matches:
+                    # 跳过表头行（包含"错误类型"等字样）
+                    first_group = row_match.group(1).strip()
+                    if first_group in ['错误类型', '序号', '类型']:
+                        continue
+                    
+                    error_type = first_group
+                    count = int(row_match.group(2).strip())
+                    severity = row_match.group(3).strip().lower() if len(row_match.groups()) > 2 else 'medium'
+                    
+                    # 获取示例日志（如果有第5列）
+                    examples = []
+                    if len(row_match.groups()) > 4:
+                        example_msg = row_match.group(5).strip()
+                        if example_msg:
+                            examples.append(example_msg)
+                    
+                    errors.append({
+                        'error_type': error_type,
+                        'description': f"{error_type} 错误",
+                        'count': count,
+                        'severity': severity if severity in ['high', 'medium', 'low', 'critical'] else 'medium',
+                        'examples': examples
+                    })
+        
+        # 去重并合并相同错误类型
+        merged = {}
+        for error in errors:
+            key = error['error_type']
+            if key not in merged:
+                merged[key] = error.copy()
+                merged[key]['examples'] = []
+            else:
+                merged[key]['count'] += error.get('count', 0)
+            
+            # 添加示例（去重）
+            for example in error.get('examples', []):
+                if example and example not in merged[key]['examples']:
+                    merged[key]['examples'].append(example)
+        
+        return list(merged.values())
 
     def _create_pattern_analysis_section(self, result: ProcessingResult) -> ReportSection:
         all_patterns: Dict[str, int] = {}
@@ -942,8 +1062,29 @@ class ReportGenerator:
         patterns_data = {'错误模式统计': dict(patterns_sorted)}
 
         content = "### 错误模式识别\n\n"
-        for pattern_type, count in patterns_sorted:
-            content += f"- **{pattern_type}**: {count:,} 次\n"
+        
+        if patterns_sorted:
+            for pattern_type, count in patterns_sorted:
+                content += f"- **{pattern_type}**: {count:,} 次\n"
+        else:
+            # 当 frequency_stats 为空时，尝试从 raw_content 中提取模式信息
+            raw_patterns = self._extract_patterns_from_raw(result)
+            if raw_patterns:
+                patterns_data['错误模式统计'] = raw_patterns
+                for pattern_type, count in raw_patterns.items():
+                    content += f"- **{pattern_type}**: {count:,} 次\n"
+            else:
+                # 尝试从趋势数据中提取模式
+                all_trends = []
+                for analysis in result.analysis_results:
+                    if hasattr(analysis, 'trends'):
+                        all_trends.extend(analysis.trends)
+                if all_trends:
+                    content += "**识别到的趋势模式：**\n\n"
+                    for idx, trend in enumerate(all_trends[:10], 1):
+                        content += f"{idx}. **{trend}**\n"
+                else:
+                    content += "暂无错误模式数据，请查看AI分析报告部分获取详细信息。\n"
 
         return ReportSection(
             title="错误模式分析",
@@ -951,6 +1092,40 @@ class ReportGenerator:
             section_type="pattern_analysis",
             data=patterns_data
         )
+    
+    def _extract_patterns_from_raw(self, result: ProcessingResult) -> Dict[str, int]:
+        """从 raw_content 中提取模式统计信息"""
+        import re
+        
+        patterns = {}
+        for analysis in result.analysis_results:
+            if not hasattr(analysis, 'raw_content') or not analysis.raw_content:
+                continue
+            
+            raw = analysis.raw_content
+            
+            # 提取错误趋势分析部分
+            trend_pattern = r'###\s*错误趋势分析[\s\S]*?(?=##\s*九|$)'
+            match = re.search(trend_pattern, raw)
+            if match:
+                trend_content = match.group(0)
+                
+                # 提取周期性趋势
+                periodic_match = re.search(r'周期性趋势[\s\S]*?：([^\n]+)', trend_content)
+                if periodic_match:
+                    patterns[f"周期性趋势: {periodic_match.group(1).strip()}"] = patterns.get(f"周期性趋势: {periodic_match.group(1).strip()}", 0) + 1
+                
+                # 提取传播性趋势
+                spread_match = re.search(r'传播性趋势[\s\S]*?：([^\n]+)', trend_content)
+                if spread_match:
+                    patterns[f"传播性趋势: {spread_match.group(1).strip()}"] = patterns.get(f"传播性趋势: {spread_match.group(1).strip()}", 0) + 1
+                
+                # 提取关联性趋势
+                correlation_match = re.search(r'关联性趋势[\s\S]*?：([^\n]+)', trend_content)
+                if correlation_match:
+                    patterns[f"关联性趋势: {correlation_match.group(1).strip()}"] = patterns.get(f"关联性趋势: {correlation_match.group(1).strip()}", 0) + 1
+        
+        return patterns
 
     def _create_trends_section(self, result: ProcessingResult) -> ReportSection:
         all_trends = []
@@ -1020,6 +1195,8 @@ class ReportGenerator:
             '开发建议': processed_dev
         }
         
+        has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+        
         content = "### 解决建议\n\n"
         
         # 运维建议部分
@@ -1033,6 +1210,8 @@ class ReportGenerator:
                 else:
                     content += f"{idx}. {suggestion}\n"
             content += "\n"
+        elif has_raw_content:
+            content += "#### 运维建议\n\n详细运维建议请查看AI分析报告部分\n\n"
         
         # 开发建议部分
         if processed_dev:
@@ -1044,6 +1223,8 @@ class ReportGenerator:
                     content += f"{idx}. **{category}**: {suggestion}\n"
                 else:
                     content += f"{idx}. {suggestion}\n"
+        elif has_raw_content:
+            content += "#### 开发建议\n\n详细开发建议请查看AI分析报告部分\n"
         
         return ReportSection(
             title="解决建议",
@@ -1059,6 +1240,14 @@ class ReportGenerator:
                 all_timelines.append(analysis.timeline)
 
         if not all_timelines:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="故障时间线",
+                    content="故障时间线信息请查看AI分析报告部分",
+                    section_type="timeline",
+                    data={}
+                )
             return ReportSection(
                 title="故障时间线",
                 content="暂无故障时间线数据",
@@ -1116,6 +1305,14 @@ class ReportGenerator:
                 all_root_causes.append(analysis.root_cause)
 
         if not all_root_causes:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="根因推断",
+                    content="根因分析信息请查看AI分析报告部分",
+                    section_type="root_cause",
+                    data={}
+                )
             return ReportSection(
                 title="根因推断",
                 content="暂无根因分析数据",
@@ -1154,6 +1351,14 @@ class ReportGenerator:
                 all_causal_chains.append(analysis.causal_chain)
 
         if not all_causal_chains:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="故障因果链",
+                    content="因果链分析信息请查看AI分析报告部分",
+                    section_type="causal_chain",
+                    data={}
+                )
             return ReportSection(
                 title="故障因果链",
                 content="暂无因果链数据",
@@ -1202,6 +1407,14 @@ class ReportGenerator:
                 all_evidence_chains.append(analysis.evidence_chain)
 
         if not all_evidence_chains:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="证据链",
+                    content="证据链分析信息请查看AI分析报告部分",
+                    section_type="evidence_chain",
+                    data={}
+                )
             return ReportSection(
                 title="证据链",
                 content="暂无证据链数据",
@@ -1259,6 +1472,14 @@ class ReportGenerator:
                 all_response_actions.append(analysis.response_actions)
 
         if not all_response_actions:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="处置动作建议",
+                    content="处置动作建议请查看AI分析报告部分",
+                    section_type="response_actions",
+                    data={}
+                )
             return ReportSection(
                 title="处置动作建议",
                 content="暂无处置动作建议数据",
@@ -1351,6 +1572,14 @@ class ReportGenerator:
                 all_remediations.append(analysis.remediation)
 
         if not all_remediations:
+            has_raw_content = any(hasattr(a, 'raw_content') and a.raw_content for a in result.analysis_results)
+            if has_raw_content:
+                return ReportSection(
+                    title="整改建议",
+                    content="整改建议请查看AI分析报告部分",
+                    section_type="remediation",
+                    data={}
+                )
             return ReportSection(
                 title="整改建议",
                 content="暂无整改建议数据",
@@ -1432,10 +1661,18 @@ class ReportGenerator:
         pattern_section = self._create_pattern_analysis_section(result)
 
         content = "### 错误分析\n\n"
-        content += "#### 关键错误分析\n\n"
-        content += error_section.content.replace("### 关键错误分析\n\n", "") + "\n\n"
-        content += "#### 错误模式分析\n\n"
-        content += pattern_section.content.replace("### 错误模式分析\n\n", "")
+        
+        if error_section.content:
+            error_content = error_section.content.replace("### 关键错误分析\n\n", "")
+            if error_content.strip():
+                content += "#### 关键错误分析\n\n"
+                content += error_content + "\n\n"
+        
+        if pattern_section.content:
+            pattern_content = pattern_section.content.replace("### 错误模式分析\n\n", "")
+            if pattern_content.strip():
+                content += "#### 错误模式分析\n\n"
+                content += pattern_content
 
         combined_data = {
             '关键错误': error_section.data.get('关键错误', []),
@@ -1523,18 +1760,133 @@ class ReportGenerator:
             data=combined_data
         )
 
+    def _create_markdown_content_section(self, result: ProcessingResult) -> ReportSection:
+        all_raw_content = []
+        for analysis in result.analysis_results:
+            if hasattr(analysis, 'raw_content') and analysis.raw_content:
+                all_raw_content.append(analysis.raw_content)
+        
+        if all_raw_content:
+            content = all_raw_content[0]
+        else:
+            content = "暂无详细分析内容"
+
+        return ReportSection(
+            title="2. AI分析报告",
+            content=content.strip(),
+            section_type="markdown_content",
+            data={}
+        )
+
     def _generate_summary(self, result: ProcessingResult) -> str:
         summaries = []
         for analysis in result.analysis_results:
-            if analysis.summary:
-                # 去重：同一内容的 summary 只写入一次
-                if analysis.summary not in summaries:
-                    summaries.append(analysis.summary)
+            # 优先使用已有的 summary 字段
+            if analysis.summary and analysis.summary.strip() and len(analysis.summary.strip()) > 10:
+                summaries.append(analysis.summary.strip())
+            # 如果 summary 为空或太短，尝试从 raw_content 中提取
+            elif hasattr(analysis, 'raw_content') and analysis.raw_content:
+                raw = analysis.raw_content
+                extracted = self._extract_summary_from_raw(raw)
+                if extracted and len(extracted) > 10:
+                    summaries.append(extracted)
 
+        # 如果没有找到有效的摘要，生成默认摘要
         if not summaries:
-            return f"本次分析处理了 {result.total_lines:,} 行日志数据，识别了 {result.statistics.get('by_level', {}).get('ERROR', 0):,} 个错误。"
+            total_errors = result.statistics.get('by_level', {}).get('ERROR', 0)
+            total_warnings = result.statistics.get('by_level', {}).get('WARN', 0)
+            return f"本次分析处理了 {result.total_lines:,} 行日志数据，识别了 {total_errors:,} 个错误和 {total_warnings:,} 个警告。"
 
-        return summaries[0]  # 只取第一个 summary，不再拼接避免重复
+        # 返回第一个有效的摘要，限制长度
+        result = summaries[0]
+        if len(result) > 300:
+            result = result[:300] + '...'
+        
+        return result
+    
+    def _extract_summary_from_raw(self, raw_content: str) -> str:
+        import re
+        
+        # 1. 首先尝试提取"故障摘要"段落
+        summary_pattern = r'\*\*故障摘要\*\*[\s\S]*?：([^\n]+)'
+        match = re.search(summary_pattern, raw_content)
+        if match:
+            summary = match.group(1).strip()
+            if summary:
+                if len(summary) > 300:
+                    summary = summary[:300] + '...'
+                return summary
+        
+        # 2. 尝试提取"故障概览"部分的内容
+        overview_pattern = r'##\s*一、故障概览[\s\S]*?(?=##\s*二|$)'
+        match = re.search(overview_pattern, raw_content)
+        if match:
+            overview_content = match.group(0)
+            # 提取所有非标题、非加粗标签的段落内容
+            paragraphs = re.split(r'\n\n', overview_content)
+            summary_text = ""
+            for para in paragraphs:
+                # 跳过标题行和加粗标签行
+                if not re.match(r'^##\s*', para) and not re.match(r'^\*\*.*\*\*$', para.strip()):
+                    # 移除加粗标签和Markdown格式
+                    clean_para = re.sub(r'\*\*(.+?)\*\*', r'\1', para)
+                    clean_para = re.sub(r'\*(.+?)\*', r'\1', clean_para)
+                    clean_para = re.sub(r'`(.+?)`', r'\1', clean_para)
+                    clean_para = clean_para.strip()
+                    if clean_para and len(clean_para) > 10:
+                        summary_text += clean_para + " "
+            
+            if summary_text.strip():
+                result = summary_text.strip()
+                if len(result) > 300:
+                    result = result[:300] + '...'
+                return result
+        
+        # 3. 尝试提取报告开头的第一个有意义的段落
+        lines = raw_content.split('\n')
+        summary_text = ""
+        for line in lines:
+            stripped = line.strip()
+            
+            # 跳过空行、标题行、纯加粗标签行、列表行
+            if not stripped:
+                continue
+            if re.match(r'^#{1,6}\s*', stripped):
+                continue
+            if re.match(r'^\*\*.*\*\*$', stripped):
+                continue
+            if stripped.startswith('- ') or stripped.startswith('* ') or stripped.startswith('|'):
+                continue
+            if stripped.startswith('```'):
+                continue
+            
+            # 移除Markdown格式
+            clean_line = re.sub(r'\*\*(.+?)\*\*', r'\1', stripped)
+            clean_line = re.sub(r'\*(.+?)\*', r'\1', clean_line)
+            clean_line = re.sub(r'`(.+?)`', r'\1', clean_line)
+            
+            if len(clean_line) > 15:
+                summary_text = clean_line
+                break
+        
+        if summary_text:
+            if len(summary_text) > 300:
+                summary_text = summary_text[:300] + '...'
+            return summary_text
+        
+        # 4. 最后尝试从整个内容中提取第一个长段落
+        paragraphs = [p.strip() for p in raw_content.split('\n\n') if p.strip()]
+        for para in paragraphs:
+            if not re.match(r'^#{1,6}', para) and len(para) > 30:
+                clean_para = re.sub(r'\*\*(.+?)\*\*', r'\1', para)
+                clean_para = re.sub(r'\*(.+?)\*', r'\1', clean_para)
+                clean_para = re.sub(r'`(.+?)`', r'\1', clean_para)
+                clean_para = re.sub(r'\s+', ' ', clean_para)
+                if len(clean_para) > 300:
+                    clean_para = clean_para[:300] + '...'
+                return clean_para
+        
+        return ""
 
     def _generate_combined_summary(self, results: List[ProcessingResult]) -> str:
         """生成多个文件的合并摘要"""
@@ -1562,6 +1914,8 @@ class ReportGenerator:
                 sections_html += self._generate_error_analysis_html(section)
             elif section.section_type == "statistics":
                 sections_html += self._generate_statistics_html(section)
+            elif section.section_type == "markdown_content":
+                sections_html += self._generate_markdown_content_html(section)
             else:
                 sections_html += self._generate_default_section_html(section)
         
@@ -1840,6 +2194,71 @@ class ReportGenerator:
             padding: 0;
             font-size: 12px;
             line-height: 1.6;
+        }}
+        
+        .summary-text table {{
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            font-size: 13px;
+            background: var(--bg-card);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            box-shadow: var(--shadow-sm);
+            table-layout: auto;
+        }}
+        
+        .summary-text th {{
+            background: var(--bg-secondary);
+            padding: 14px 18px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 12px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            border-bottom: 2px solid var(--border);
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+        }}
+        
+        .summary-text td {{
+            padding: 14px 18px;
+            color: var(--text-primary);
+            border-bottom: 1px solid var(--border-light);
+            vertical-align: top;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            line-height: 1.6;
+        }}
+        
+        .summary-text tr:nth-child(even) td {{
+            background: var(--bg-hover);
+        }}
+        
+        .summary-text tr:hover td {{
+            background: var(--bg-tertiary);
+        }}
+        
+        .summary-text tr:last-child td {{
+            border-bottom: none;
+        }}
+        
+        .summary-text table code {{
+            background: var(--bg-secondary);
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-family: 'SF Mono', 'Menlo', monospace;
+        }}
+        
+        .summary-text table th:first-child {{
+            border-top-left-radius: var(--radius-md);
+        }}
+        
+        .summary-text table th:last-child {{
+            border-top-right-radius: var(--radius-md);
         }}
         
         .summary-text p {{
@@ -2126,18 +2545,18 @@ class ReportGenerator:
     </div>
     
     <div class="main">
-        {sections_html}
-        
-        <div class="section-card">
-            <div class="section-header">
-                <span class="section-title">📝 总体摘要</span>
-                <span class="section-toggle">▼</span>
-            </div>
-            <div class="section-body summary-text">
-                {report.summary}
+            {sections_html}
+            
+            <div class="section-card">
+                <div class="section-header">
+                    <span class="section-title">📝 总体摘要</span>
+                    <span class="section-toggle">▼</span>
+                </div>
+                <div class="section-body summary-text">
+                    {markdown_to_html(report.summary)}
+                </div>
             </div>
         </div>
-    </div>
     
     <div class="footer">
         Log Analyzer Report Generated by Trae AI
@@ -2183,6 +2602,19 @@ class ReportGenerator:
     </div>
     <div class="section-body" style="display: block;">
         <div class="summary-text">{content}</div>
+    </div>
+</div>"""
+
+    def _generate_markdown_content_html(self, section: ReportSection) -> str:
+        content = markdown_to_html(section.content)
+        return f"""
+<div class="section-card">
+    <div class="section-header">
+        <span class="section-title">🤖 {section.title}</span>
+        <span class="section-toggle">▼</span>
+    </div>
+    <div class="section-body" style="display: block;">
+        <div class="summary-text markdown-content">{content}</div>
     </div>
 </div>"""
 

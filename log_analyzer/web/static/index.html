@@ -600,7 +600,7 @@
             background: linear-gradient(135deg, var(--apple-light-gray) 0%, rgba(0, 113, 227, 0.03) 100%);
             border: 1px solid var(--apple-border-color);
             border-radius: calc(var(--apple-radius) - 4px);
-            margin-top: 16px;
+            margin: 24px 0;
             overflow: hidden;
             box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
         }
@@ -642,15 +642,83 @@
         }
 
         .stream-content {
-            padding: 16px;
-            max-height: 300px;
+            padding: 20px 16px;
+            max-height: 350px;
             overflow-y: auto;
-            font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             font-size: 0.8125rem;
             line-height: 1.6;
             color: var(--apple-dark-gray);
-            white-space: pre-wrap;
+            white-space: normal;
             word-break: break-word;
+        }
+        
+        .stream-content > div {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        }
+        
+        .stream-content h1 {
+            font-size: 16px !important;
+            margin: 12px 0 8px !important;
+        }
+        
+        .stream-content h2 {
+            font-size: 14px !important;
+            margin: 10px 0 6px !important;
+            padding-bottom: 4px !important;
+        }
+        
+        .stream-content h3 {
+            font-size: 13px !important;
+            margin: 8px 0 4px !important;
+        }
+        
+        .stream-content p {
+            margin: 6px 0 !important;
+            font-size: 13px !important;
+            line-height: 1.6 !important;
+        }
+        
+        .stream-content ul,
+        .stream-content ol {
+            margin: 6px 0 !important;
+            padding-left: 20px !important;
+        }
+        
+        .stream-content li {
+            margin: 4px 0 !important;
+            font-size: 13px !important;
+            line-height: 1.6 !important;
+        }
+        
+        .stream-content blockquote {
+            margin: 8px 0 !important;
+            padding: 8px 12px !important;
+        }
+        
+        .stream-content pre {
+            margin: 8px 0 !important;
+            padding: 10px 14px !important;
+            font-size: 12px !important;
+            background: var(--apple-light-gray) !important;
+            color: var(--apple-dark-gray) !important;
+            border-radius: 8px !important;
+            font-family: 'SF Mono', 'Monaco', 'Inconsolata', monospace !important;
+        }
+        
+        .stream-content hr {
+            margin: 12px 0 !important;
+        }
+        
+        .stream-content table {
+            margin: 10px 0 !important;
+            font-size: 12px !important;
+        }
+        
+        .stream-content th,
+        .stream-content td {
+            padding: 8px 12px !important;
+            font-size: 12px !important;
         }
 
         .stream-content .stream-chunk {
@@ -1668,6 +1736,201 @@
 
         const API_BASE = window.location.origin;
 
+        function markdownToHtml(markdown) {
+            if (!markdown) return '<p style="color:#6e6e73;">暂无内容</p>';
+            
+            const lines = markdown.split('\n');
+            const html = [];
+            let i = 0;
+            
+            const tableStyle = 'width:100%;border-collapse:collapse;margin:16px 0;font-size:13px;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.08);';
+            const thStyle = 'background:#f5f5f7;padding:12px 16px;text-align:left;font-weight:600;font-size:12px;color:#6e6e73;text-transform:uppercase;letter-spacing:0.05em;border-bottom:2px solid #e5e5e5;white-space:nowrap;';
+            const tdStyle = 'padding:12px 16px;color:#1d1d1f;border-bottom:1px solid #f0f0f0;vertical-align:top;word-break:break-word;line-height:1.6;';
+            
+            function escapeHtml(text) {
+                const div = document.createElement('div');
+                div.textContent = text;
+                return div.innerHTML;
+            }
+            
+            function parseInline(text) {
+                let result = escapeHtml(text);
+                
+                result = result.replace(/\*\*(.+?)\*\*/g, '<strong style="font-weight:600;color:#1d1d1f;">$1</strong>');
+                result = result.replace(/\*(.+?)\*/g, '<em style="font-style:italic;">$1</em>');
+                result = result.replace(/`([^`]+)`/g, '<code style="background:#f5f5f7;padding:2px 8px;border-radius:6px;font-family:SF Mono,Menlo,monospace;font-size:12px;color:#1d1d1f;">$1</code>');
+                result = result.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" style="color:#007AFF;text-decoration:none;">$1</a>');
+                
+                return result;
+            }
+            
+            function parseTableRow(line) {
+                const cells = [];
+                let cell = '';
+                let inPipe = false;
+                
+                for (let j = 0; j < line.length; j++) {
+                    const char = line[j];
+                    if (char === '|') {
+                        cells.push(cell.trim());
+                        cell = '';
+                        inPipe = true;
+                    } else {
+                        cell += char;
+                    }
+                }
+                if (cell.trim()) {
+                    cells.push(cell.trim());
+                }
+                
+                return cells;
+            }
+            
+            function isSeparatorLine(line) {
+                return /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(line);
+            }
+            
+            while (i < lines.length) {
+                const line = lines[i];
+                const trimmed = line.trim();
+                
+                if (!trimmed) {
+                    html.push('');
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.startsWith('#')) {
+                    let level = 0;
+                    while (trimmed[level] === '#') level++;
+                    const text = trimmed.slice(level).trim();
+                    const styles = {
+                        1: 'font-size:22px;font-weight:600;color:#1d1d1f;margin:24px 0 16px;text-align:center;',
+                        2: 'font-size:18px;font-weight:600;color:#1d1d1f;margin:24px 0 16px;padding-bottom:8px;border-bottom:1px solid #e5e5e5;',
+                        3: 'font-size:16px;font-weight:600;color:#1d1d1f;margin:20px 0 12px;',
+                        4: 'font-size:15px;font-weight:600;color:#1d1d1f;margin:16px 0 10px;',
+                        5: 'font-size:14px;font-weight:600;color:#1d1d1f;margin:14px 0 8px;',
+                        6: 'font-size:13px;font-weight:600;color:#1d1d1f;margin:12px 0 8px;'
+                    };
+                    html.push(`<h${level} style="${styles[level] || styles[3]}">${parseInline(text)}</h${level}>`);
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.startsWith('```')) {
+                    const lang = trimmed.slice(3).trim();
+                    const codeLines = [];
+                    i++;
+                    while (i < lines.length && !lines[i].trim().startsWith('```')) {
+                        codeLines.push(lines[i]);
+                        i++;
+                    }
+                    i++;
+                    const code = escapeHtml(codeLines.join('\n'));
+                    html.push(`<pre style="background:#1d1d1f;color:#f5f5f7;padding:16px 20px;border-radius:12px;overflow-x:auto;margin:16px 0;font-family:SF Mono,Menlo,monospace;font-size:12px;line-height:1.7;"><code>${code}</code></pre>`);
+                    continue;
+                }
+                
+                if (trimmed.startsWith('>')) {
+                    const quoteLines = [];
+                    while (i < lines.length && lines[i].trim().startsWith('>')) {
+                        quoteLines.push(lines[i].trim().slice(1).trim());
+                        i++;
+                    }
+                    const quoteText = parseInline(quoteLines.join(' '));
+                    html.push(`<blockquote style="border-left:4px solid #007AFF;margin:16px 0;padding:12px 16px;background:rgba(0,122,255,0.05);border-radius:0 8px 8px 0;color:#6e6e73;font-style:italic;line-height:1.7;">${quoteText}</blockquote>`);
+                    continue;
+                }
+                
+                if (/^---+$/.test(trimmed)) {
+                    html.push('<hr style="border:none;border-top:1px solid #e5e5e5;margin:24px 0;">');
+                    i++;
+                    continue;
+                }
+                
+                if (trimmed.includes('|') && (i + 1 < lines.length) && isSeparatorLine(lines[i + 1])) {
+                    const headerCells = parseTableRow(line);
+                    const sepLine = lines[i + 1];
+                    const sepCells = parseTableRow(sepLine);
+                    
+                    const alignments = sepCells.map(cell => {
+                        const left = cell.startsWith(':');
+                        const right = cell.endsWith(':');
+                        if (left && right) return 'center';
+                        if (right) return 'right';
+                        return 'left';
+                    });
+                    
+                    i += 2;
+                    
+                    const bodyRows = [];
+                    while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim()) {
+                        const rowCells = parseTableRow(lines[i]);
+                        if (rowCells.length > 1) {
+                            bodyRows.push(rowCells);
+                            i++;
+                        } else {
+                            break;
+                        }
+                    }
+                    
+                    let tableHtml = `<div style="overflow-x:auto;margin:16px 0;"><table style="${tableStyle}"><thead><tr>`;
+                    
+                    headerCells.forEach((cell, idx) => {
+                        const align = alignments[idx] || 'left';
+                        const alignStyle = `text-align:${align};`;
+                        tableHtml += `<th style="${thStyle}${alignStyle}">${parseInline(cell)}</th>`;
+                    });
+                    
+                    tableHtml += '</tr></thead><tbody>';
+                    
+                    bodyRows.forEach((row, rowIdx) => {
+                        const rowBg = rowIdx % 2 === 1 ? 'background:#fafafa;' : '';
+                        tableHtml += `<tr style="${rowBg}">`;
+                        row.forEach((cell, idx) => {
+                            const align = alignments[idx] || 'left';
+                            const alignStyle = `text-align:${align};`;
+                            tableHtml += `<td style="${tdStyle}${alignStyle}">${parseInline(cell)}</td>`;
+                        });
+                        tableHtml += '</tr>';
+                    });
+                    
+                    tableHtml += '</tbody></table></div>';
+                    html.push(tableHtml);
+                    continue;
+                }
+                
+                if (/^\s*[-*+]\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+                        const itemText = lines[i].replace(/^\s*[-*+]\s+/, '').trim();
+                        items.push(parseInline(itemText));
+                        i++;
+                    }
+                    const itemsHtml = items.map(item => `<li style="margin:8px 0;line-height:1.7;font-size:14px;color:#1d1d1f;">${item}</li>`).join('');
+                    html.push(`<ul style="margin:16px 0;padding-left:24px;list-style:disc;">${itemsHtml}</ul>`);
+                    continue;
+                }
+                
+                if (/^\s*\d+\.\s+/.test(line)) {
+                    const items = [];
+                    while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                        const itemText = lines[i].replace(/^\s*\d+\.\s+/, '').trim();
+                        items.push(parseInline(itemText));
+                        i++;
+                    }
+                    const itemsHtml = items.map(item => `<li style="margin:8px 0;line-height:1.7;font-size:14px;color:#1d1d1f;">${item}</li>`).join('');
+                    html.push(`<ol style="margin:16px 0;padding-left:24px;list-style:decimal;">${itemsHtml}</ol>`);
+                    continue;
+                }
+                
+                html.push(`<p style="margin:12px 0;line-height:1.75;font-size:14px;color:#1d1d1f;">${parseInline(trimmed)}</p>`);
+                i++;
+            }
+            
+            return `<div style="font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif;">${html.join('\n')}</div>`;
+        }
+
         function buildStreamUrl(taskId) {
             return `${API_BASE}/api/stream/${taskId}`;
         }
@@ -1678,6 +1941,8 @@
             const streamContainer = document.getElementById('streamContainer');
             const streamContentEl = document.getElementById('streamContent');
             const streamStatus = document.getElementById('streamStatus');
+            
+            let taskCompleted = false;
             
             streamContent = '';
             streamContentEl.textContent = '';
@@ -1702,7 +1967,7 @@
                     try {
                         const data = JSON.parse(event.data);
                         streamContent += data.content;
-                        streamContentEl.textContent = streamContent;
+                        streamContentEl.innerHTML = markdownToHtml(streamContent);
                         streamContentEl.scrollTop = streamContentEl.scrollHeight;
                         streamStatus.textContent = '接收中...';
                         streamStatus.className = 'stream-status active';
@@ -1714,29 +1979,45 @@
                 eventSource.addEventListener('report_ready', function(event) {
                     try {
                         const data = JSON.parse(event.data);
+                        taskCompleted = true;
                         streamStatus.textContent = '报告已生成';
                         streamStatus.className = 'stream-status active';
+                        setTimeout(function() {
+                            if (eventSource) {
+                                eventSource.close();
+                                eventSource = null;
+                            }
+                        }, 500);
                     } catch (e) {
                         console.error('解析报告就绪事件失败:', e);
                     }
                 });
                 
                 eventSource.addEventListener('error', function(event) {
-                    if (eventSource.readyState === EventSource.CLOSED) {
+                    if (taskCompleted) {
+                        streamStatus.textContent = '完成';
+                        streamStatus.className = 'stream-status active';
+                        if (eventSource) {
+                            eventSource.close();
+                            eventSource = null;
+                        }
+                    } else if (eventSource.readyState === EventSource.CLOSED) {
                         streamStatus.textContent = '连接已关闭';
                         streamStatus.className = 'stream-status error';
                     } else {
-                        streamStatus.textContent = '连接错误';
-                        streamStatus.className = 'stream-status error';
+                        streamStatus.textContent = '重连中...';
+                        streamStatus.className = 'stream-status';
                     }
                 });
                 
                 eventSource.addEventListener('failed', function(event) {
+                    taskCompleted = true;
                     streamStatus.textContent = '任务失败';
                     streamStatus.className = 'stream-status error';
                 });
                 
                 eventSource.addEventListener('cancelled', function(event) {
+                    taskCompleted = true;
                     streamStatus.textContent = '任务已取消';
                     streamStatus.className = 'stream-status error';
                 });
@@ -3212,43 +3493,6 @@ let selectedServerFiles = [];
             document.body.style.overflow = '';
         }
 
-        function markdownToHtml(markdown) {
-            if (!markdown) return '<p>暂无内容</p>';
-            
-            let html = markdown;
-            
-            // 处理标题
-            html = html.replace(/^#### (.+)$/gm, '<h4>$1</h4>');
-            html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
-            html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
-            html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
-            
-            // 处理粗体和斜体
-            html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-            html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
-            
-            // 处理列表
-            html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
-            html = html.replace(/<\/li>\n<li>/g, '</li><li>');
-            html = html.replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>');
-            
-            // 处理代码块
-            html = html.replace(/```(\w+)?\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
-            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-            
-            // 处理链接
-            html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank">$1</a>');
-            
-            // 处理换行
-            html = html.replace(/\n/g, '<br>');
-            
-            // 清理多余的空行
-            html = html.replace(/<br><br>/g, '</p><p>');
-            html = html.replace(/<ul><br>/g, '<ul>');
-            html = html.replace(/<br><\/ul>/g, '</ul>');
-            
-            return `<div style="line-height: 1.8;">${html}</div>`;
-        }
 
         function showError(message) {
             const errorDiv = document.getElementById('errorMessage');

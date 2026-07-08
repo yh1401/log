@@ -7,6 +7,99 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.7.1] - 2026-07-08
+
+### Fixed
+- **流式输出截断问题**：移除 `stream_content` 数组长度限制，确保完整输出所有流式内容
+- **Markdown表格转换问题**：
+  - 后端优化 `markdown_to_html` 函数，添加 `tables`、`nl2br`、`fenced_code`、`sane_lists`、`toc`、`smarty` 等扩展
+  - 前端优化两个 `markdownToHtml` 函数（流式输出和报告预览），添加完整的表格转换逻辑和内联样式
+  - 支持标准Markdown表格语法，包括表头、分隔线和数据行
+- **HTML报告表格样式问题**：
+  - 添加专门的表格CSS样式（`.summary-text table`），设置边框、padding、背景色、hover效果
+  - 表格采用圆角设计，阴影效果，与整体苹果风格一致
+  - 表头灰色背景，数据行白色背景，悬停高亮
+- **总体摘要错误问题**：
+  - 修改 `_generate_summary` 方法，提取Markdown内容的第一段作为摘要（限制200字符）
+  - 在HTML模板中对摘要应用 `markdown_to_html` 转换，支持格式渲染
+- **流式输出Markdown渲染问题**：
+  - 前端流式输出的 `markdownToHtml` 函数添加完整的Markdown元素支持
+  - 支持标题、粗体、斜体、列表、代码块、表格、引用、链接、分割线等
+  - 所有元素都带有内联样式，确保在流式输出区域正确显示
+- **报告预览Markdown渲染问题**：
+  - 修复历史报告预览中 `markdownToHtml` 函数缺少表格转换的问题
+  - 统一流式输出和报告预览的Markdown渲染效果
+- **各section数据缺失问题**：当没有JSON解析数据但有 `raw_content` 时，提示用户查看AI分析报告部分
+
+### Changed
+- **报告生成器优化**：`_generate_summary`、`_create_markdown_content_section`、`to_html` 等方法优化，更好地处理Markdown格式内容
+- **前端渲染优化**：
+  - 统一两个 `markdownToHtml` 函数的功能和样式
+  - 添加完整的Markdown元素支持（标题、列表、代码块、表格、引用、链接等）
+  - 所有元素采用苹果风格设计，与整体UI保持一致
+- **CSS样式增强**：为Markdown元素（标题、列表、代码块、表格、引用）添加自定义样式
+
+---
+
+## [2.7.0] - 2026-07-07
+
+### Added
+- **流式输出功能**：
+  - 新增 `GET /api/stream/{task_id}` SSE端点，支持实时接收分析结果
+  - 新增 `chat_streaming()` 方法，支持流式接收LLM响应
+  - 前端新增EventSource支持，实时渲染Markdown内容
+  - 添加流式内容日志记录，包含时间戳、内容片段、传输状态
+
+- **Markdown格式支持**：
+  - LLM输出格式从JSON改为Markdown
+  - 修改系统提示词，要求返回结构化Markdown报告
+  - 添加 `raw_content` 字段存储原始Markdown内容
+  - 报告生成器支持Markdown内容直接展示
+  - 前端添加marked.js实现实时Markdown渲染
+
+- **报告生成优化**：
+  - 添加 `_create_markdown_content_section` 方法处理Markdown内容
+  - 修改 `generate_report` 方法，优先使用raw_content
+  - 更新 `to_html` 方法支持Markdown格式转换
+  - 各section方法优化，当无数据时有raw_content时提示查看AI分析报告
+
+### Fixed
+- **流式输出错误**：
+  - 修复 `list index out of range` 错误（检查choices列表是否为空）
+  - 修复 `content_callback` 作用域错误
+  - 修复SSE端点中 `task_logger` 未定义错误
+  - 移除 `stream_content` 数组长度限制，解决流式输出截断问题
+
+- **LLM格式问题**：
+  - 移除强制要求生成JSON格式报告的代码
+  - 修复分析结果解析逻辑，同时支持JSON和Markdown格式
+  - 添加代码块标记（```json/```）移除处理
+
+- **报告显示问题**：
+  - 修复HTML报告显示"暂无数据"问题
+  - 优化各section生成方法，正确处理Markdown内容
+  - 添加AI分析报告section，完整展示LLM返回内容
+
+### Changed
+- **LLM客户端优化**：
+  - `_build_error_analysis_system_prompt` 改为输出Markdown格式
+  - `_build_warning_analysis_system_prompt` 改为输出Markdown格式
+  - `_build_info_summary_system_prompt` 改为输出Markdown格式
+  - `analyze_log_chunk` 和 `analyze_merged_chunks` 添加Markdown解析支持
+
+- **前端优化**：
+  - 添加流式内容展示区域
+  - 添加30ms防抖提升渲染性能
+  - 添加加载动画和ChatGPT风格闪烁光标
+  - 应用自定义样式美化Markdown元素（标题、列表、代码块、表格、引用）
+
+- **日志记录增强**：
+  - 流式内容日志显示具体字符而非仅长度
+  - 添加模块标识符区分不同模块日志
+  - 按日期文件夹组织日志文件
+
+---
+
 ## [2.6.0] - 2026-06-08
 
 ### Added
@@ -481,6 +574,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 | 版本 | 主要变化 | 关键指标 |
 |------|----------|----------|
+| 2.7.0 | 流式输出 + Markdown格式 | SSE实时推送，Markdown渲染 |
+| 2.6.0 | 用户维度功能 | 用户数据隔离，操作日志 |
+| 2.5.2 | 任务终止 + HTML预览 | 并发QPS > 2000 |
+| 2.5.1 | 文档精简 + 提示词库 | 完整文档体系 |
+| 2.5.0 | 操作日志 + 权限优化 | 多用户支持 |
+| 2.4.0 | 规则模式分析器 | 零成本，<1秒/1000条 |
 | 2.3.0 | 智能错误合并 | 支持 1000+ 错误合并 |
 | 2.2.0 | PCAP增强 + 报告优化 | 9章节专业报告结构 |
 | 2.1.0 | 刷新恢复 + 文档体系 | 完整文档 |
@@ -493,6 +592,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 ## 升级指南
+
+### 从 2.6 升级到 2.7
+
+**兼容升级**，无破坏性变更。
+
+**新增功能**：
+- 流式输出接口 `GET /api/stream/{task_id}` 用于实时接收分析结果
+- LLM输出格式从JSON改为Markdown，报告内容更加丰富易读
+- 前端支持实时Markdown渲染和ChatGPT风格光标动画
+
+**配置变更**：
+- 无需修改配置，系统自动向后兼容（同时支持JSON和Markdown格式解析）
+
+**API变更**：
+- 新增 SSE 接口 `/api/stream/{task_id}`
+
+---
 
 ### 从 1.x 升级到 2.0
 
