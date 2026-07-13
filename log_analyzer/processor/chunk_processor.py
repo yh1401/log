@@ -3,6 +3,7 @@
 import os
 import time
 import gc
+import json
 import logging
 import asyncio
 import multiprocessing as mp
@@ -602,7 +603,8 @@ class ChunkProcessor:
         resume: bool = True,
         force_restart: bool = False,
         progress_callback: callable = None,
-        content_callback: Optional[Callable[[str], None]] = None
+        content_callback: Optional[Callable[[str], None]] = None,
+        skip_llm: bool = False
     ) -> ProcessingResult:
         start_total = time.time()
         logger.info("=" * 80)
@@ -780,14 +782,60 @@ class ChunkProcessor:
             if progress_callback:
                 await progress_callback("ai_analysis_start")
 
-            # === 统一路径：任何内存状态下，都使用第一遍扫描聚合的样本 + 统计信息，
-            #     只调用一次 LLM（analyze_merged_chunks），不再走逐chunk调用 ===
-            if self.use_llm and self.llm_client:
+            # 输出流式内容：文件解析完成通知
+            if content_callback:
+                stream_content = f"## 🔍 文件解析完成: {os.path.basename(file_path)}\n\n"
+                stream_content += f"- **总行数**: {total_lines:,}\n"
+                stream_content += f"- **分块数**: {total_chunks_count}\n"
+                stream_content += f"- **解析耗时**: {parse_time:.2f}秒\n\n"
+                await content_callback(stream_content)
+
+            # === 统一路径：任何内存状态下，都使用第一遍扫描聚合的样本 + 统计信息 ===
+            if skip_llm:
+                logger.info(f"[Process File] 跳过LLM处理（skip_llm=True），仅收集统计和样本数据")
+                
+                # 输出流式内容：统计摘要
+                if content_callback:
+                    by_level = all_stats.get('by_level', {})
+                    stream_content = f"### 📊 统计摘要\n\n"
+                    stream_content += f"- **错误数**: {by_level.get('ERROR', 0):,}\n"
+                    stream_content += f"- **警告数**: {by_level.get('WARN', 0):,}\n"
+                    stream_content += f"- **INFO数**: {by_level.get('INFO', 0):,}\n"
+                    
+                    error_types = all_stats.get('error_types', {})
+                    if error_types:
+                        top_errors = sorted(error_types.items(), key=lambda x: x[1], reverse=True)[:5]
+                        stream_content += f"\n**主要错误类型**:\n"
+                        for etype, count in top_errors:
+                            stream_content += f"- {etype}: {count}次\n"
+                    
+                    await content_callback(stream_content)
+                
+                summary_parts = []
+                by_level = all_stats.get('by_level', {})
+                if by_level.get('ERROR', 0) > 0:
+                    summary_parts.append(f"错误数: {by_level['ERROR']}")
+                if by_level.get('WARN', 0) > 0:
+                    summary_parts.append(f"警告数: {by_level['WARN']}")
+                if by_level.get('INFO', 0) > 0:
+                    summary_parts.append(f"INFO数: {by_level['INFO']}")
+                
+                summary = f"文件 {os.path.basename(file_path)} - {total_lines:,}行, " + ", ".join(summary_parts) if summary_parts else f"文件 {os.path.basename(file_path)} - {total_lines:,}行"
+                
+                # 为每个chunk创建一个基础的AnalysisResult
+                for cid, end_line, _ in all_chunks_info:
+                    basic_result = AnalysisResult(
+                        chunk_id=cid,
+                        summary=summary,
+                        raw_content=f"统计信息: {json.dumps(all_stats, ensure_ascii=False)[:500]}"
+                    )
+                    chunk_results[cid] = (basic_result, end_line)
+                
+                # 将样本数据存到result的额外字段中，供后续综合LLM分析使用
+                result.summary = summary
+            elif self.use_llm and self.llm_client:
                 logger.info(f"[Process File] 使用合并分析策略：基于第一遍扫描聚合结果，只调用一次 LLM")
                 logger.info(f"[Process File] 合并分析 - 总块数: {total_chunks_count}")
-                logger.info(f"[Process File] 合并分析 - 错误条目: {len(sample_data['error_entries'])}")
-                logger.info(f"[Process File] 合并分析 - 警告条目: {len(sample_data['warn_entries'])}")
-                logger.info(f"[Process File] 合并分析 - INFO条目: {len(sample_data['info_entries'])}")
                 logger.info(f"[Process File] 合并分析 - 统计信息数: {len(all_chunk_statistics)}")
 
                 merged_result = await self.llm_client.analyze_merged_chunks(

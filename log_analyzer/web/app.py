@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 from typing import Optional, List, Dict, Any
 from datetime import datetime
-from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request, Header, Depends, Body
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks, Request, Header, Depends, Body, Form
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,6 +47,30 @@ USERS_DIR = PROJECT_ROOT.parent / "users"
 TASKS_DIR = PROJECT_ROOT.parent / "tasks"
 ensure_dir(str(USERS_DIR))
 ensure_dir(str(TASKS_DIR))
+
+# 任务文件写入锁（解决并发写入权限问题）
+task_file_lock = threading.Lock()
+
+def save_task_info(task_id: str, task_info: Dict[str, Any]) -> bool:
+    """
+    线程安全地保存任务信息到文件
+    
+    Args:
+        task_id: 任务ID
+        task_info: 任务信息字典
+        
+    Returns:
+        bool: 是否保存成功
+    """
+    try:
+        with task_file_lock:
+            task_file = TASKS_DIR / f"{task_id}.json"
+            with open(task_file, 'w') as f:
+                json.dump(task_info, f, indent=2)
+        return True
+    except Exception as e:
+        logging.error(f"[Task {task_id}] 保存任务信息失败: {e}")
+        return False
 
 # 文件数量限制配置
 MAX_REPORT_RECORDS = 50          # 每个用户最大报告记录数（每个记录包含多个文件）
@@ -754,8 +778,7 @@ class TaskTimeoutMonitor:
             task_info["termination_event"] = termination_event
             
             # 保存到文件
-            with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                json.dump(task_info, f, indent=2)
+            save_task_info(task_id, task_info)
             
             # 取消后台任务（如果存在）
             if task_id in processing_tasks and "background_task" in task_info:
@@ -820,12 +843,15 @@ class ProcessRequest(BaseModel):
     """统一的日志文件处理请求模型"""
     file_path: Optional[str] = None
     directory_path: Optional[str] = None
+    file_paths: Optional[List[str]] = None  # 多文件处理：直接传递文件路径列表
     source: str = "upload"  # "upload" 表示上传文件，"server" 表示服务器路径文件
     chunk_size: Optional[int] = None  # 前端可选传参，不传则使用默认值
     force_restart: bool = False
+    analysis_mode: str = "merged"  # 分析模式：merged（合并分析）或 separate（独立分析）
+    archive_name: Optional[str] = None  # 原始压缩包文件名（用于报告命名）
     # 服务器路径特有参数
     recursive: bool = False
-    max_file_size: int = 100 * 1024 * 1024
+    max_file_size: int = 200 * 1024 * 1024
     file_patterns: Optional[List[str]] = None
     selected_files: Optional[List[str]] = None
 
@@ -847,9 +873,10 @@ class PathReadRequest(BaseModel):
     """从服务器路径读取日志文件的请求模型"""
     path: str  # 文件或目录路径
     recursive: bool = False  # 是否递归读取子目录
-    max_file_size: int = 100 * 1024 * 1024  # 最大文件大小：100MB
+    max_file_size: int = 200 * 1024 * 1024  # 最大文件大小：100MB
     file_patterns: Optional[List[str]] = None  # 文件匹配模式，如 ["*.log", "*.txt"]
     selected_files: Optional[List[str]] = None  # 用户选中的文件路径列表（可选）
+    analysis_mode: str = "merged"  # 分析模式：merged（合并分析，默认）或 separate（独立分析）
 
 class PathReadResponse(BaseModel):
     """路径读取响应模型"""
@@ -1142,7 +1169,9 @@ async def process_log_files(
     file_paths: List[str],
     chunk_size: int = 1000000,  # 默认分块大小：100万行（优化内存使用）
     force_restart: bool = False,
-    source: str = "upload"
+    source: str = "upload",
+    analysis_mode: str = "merged",
+    archive_name: Optional[str] = None  # 原始压缩包文件名
 ):
     task_info = processing_tasks[task_id]
     task_info["status"] = "processing"
@@ -1209,6 +1238,31 @@ async def process_log_files(
             enable_checkpoint=False
         )
 
+        expanded_file_paths = []
+        for fp in file_paths:
+            if fp.lower().endswith('.zip'):
+                try:
+                    user_upload_dir = get_user_upload_dir(user_id)
+                    extracted_files = extract_zip(Path(fp), user_upload_dir)
+                    for extracted in extracted_files:
+                        if extracted.lower().endswith(('.log', '.txt')):
+                            file_name_ext = Path(extracted).name
+                            is_valid = not (
+                                file_name_ext.startswith('.') or
+                                file_name_ext.startswith('_') or
+                                file_name_ext.startswith('~$') or
+                                file_name_ext.endswith('~') or
+                                file_name_ext == 'Thumbs.db' or
+                                file_name_ext == '.DS_Store'
+                            )
+                            if is_valid:
+                                expanded_file_paths.append(extracted)
+                except Exception as e:
+                    task_logger.error(f"ZIP解压失败: {str(e)}")
+            else:
+                expanded_file_paths.append(fp)
+
+        file_paths = expanded_file_paths
         total_files = len(file_paths)
         processed_files = 0
         all_reports = []
@@ -1234,8 +1288,7 @@ async def process_log_files(
                     task_info["message"] = f"正在解析PCAP文件 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 5
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     from log_analyzer.processor.pcap_processor import PCAPProcessor
                     
@@ -1251,8 +1304,7 @@ async def process_log_files(
                     task_info["message"] = f"AI正在分析PCAP数据 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 10
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     task_logger.info(f"[Task {task_id}] 准备调用LLM分析PCAP数据...")
                     analysis_prompt = pcap_processor.generate_analysis_prompt()
@@ -1276,8 +1328,7 @@ async def process_log_files(
                     task_info["message"] = f"正在生成PCAP报告 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 15
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     report_data = {
                         "title": f"PCAP网络流量分析报告 - {file_name}",
@@ -1450,8 +1501,7 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                     task_info["message"] = f"正在处理文件 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = 20 + (idx / total_files) * 10
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     task_logger.info(f"[Task {task_id}] 开始解析文件: {file_path}")
                     
@@ -1474,8 +1524,7 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                                     if ai_current_progress > 86:
                                         ai_current_progress = 86
                                     task_info["progress"] = ai_current_progress
-                                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                                        json.dump(task_info, f, indent=2)
+                                    save_task_info(task_id, task_info)
                                 else:
                                     # 已经达到86%，保持不变
                                     break
@@ -1492,8 +1541,7 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                             "chunk_index": 0
                         })
                         task_logger.info(f"[Task {task_id}] [Stream] 收到内容片段，长度: {len(content)} 字符, 内容: {content[:100]}{'...' if len(content) > 100 else ''}")
-                        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                            json.dump(task_info, f, indent=2)
+                        save_task_info(task_id, task_info)
                     
                     # 定义进度回调函数
                     async def progress_callback(event_type):
@@ -1503,22 +1551,25 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                             task_info["message"] = f"AI正在分析文件 {idx + 1}/{total_files}: {file_name}"
                             task_info["progress"] = 40
                             
-                            with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                                json.dump(task_info, f, indent=2)
+                            save_task_info(task_id, task_info)
                             
                             task_logger.info(f"[Task {task_id}] 开始AI分析")
                             
                             # 启动进度递增任务
                             ai_progress_task = asyncio.create_task(ai_progress_incrementer())
                     
+                    is_single_file = total_files == 1
+                    is_archive_file = file_path.lower().endswith('.zip')
+                    skip_llm_flag = (analysis_mode == "merged") and (not is_single_file or is_archive_file)
+                    
                     result = await processor.process_file_async(
                         file_path=file_path, 
                         resume=True, 
                         force_restart=True,
                         progress_callback=progress_callback,
-                        content_callback=content_callback
+                        content_callback=content_callback,
+                        skip_llm=skip_llm_flag
                     )
-                    all_results.append(result)
                     
                     # 停止进度递增任务
                     if ai_progress_task:
@@ -1533,52 +1584,55 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                         task_info["message"] = f"AI分析完成 {idx + 1}/{total_files}: {file_name}"
                         task_info["progress"] = 86
                         
-                        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                            json.dump(task_info, f, indent=2)
+                        save_task_info(task_id, task_info)
                     
                     task_logger.info(f"[Task {task_id}] 文件处理完成，状态: {result.status}")
 
                     if result.status == "completed":
-                        # 更新状态：生成报告（阶段3：86%-95%）
-                        task_info["message"] = f"正在生成报告 {idx + 1}/{total_files}: {file_name}"
-                        task_info["progress"] = 90 + (idx / total_files) * 5
+                        all_results.append(result)
                         
-                        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                            json.dump(task_info, f, indent=2)
-                        
-                        task_logger.info(f"[Task {task_id}] 开始生成报告...")
-                        
-                        try:
-                            report = report_generator.generate_report(result)
-                            task_logger.info(f"[Task {task_id}] 报告生成完成")
+                        if analysis_mode == "separate" or total_files == 1:
+                            # 独立分析模式或单文件：生成独立报告
+                            task_info["message"] = f"正在生成报告 {idx + 1}/{total_files}: {file_name}"
+                            task_info["progress"] = 90 + (idx / total_files) * 5
                             
-                            # 根据来源添加前缀区分：report_upload 或 report_server
-                            prefix = f"report_{source}_【{Path(file_path).stem}】"
-                            task_logger.info(f"[Task {task_id}] 开始保存报告...")
+                            save_task_info(task_id, task_info)
                             
-                            saved_files = report_generator.save_report(report, format="html+md+pdf+word", prefix=prefix)
-                            task_logger.info(f"[Task {task_id}] 报告已保存: {saved_files}")
-                        except Exception as e:
-                            task_logger.error(f"[Task {task_id}] 报告生成失败: {str(e)}")
-                            import traceback
-                            task_logger.error(traceback.format_exc())
-                            saved_files = []
+                            task_logger.info(f"[Task {task_id}] 开始生成报告...")
+                            
+                            try:
+                                report = report_generator.generate_report(result)
+                                task_logger.info(f"[Task {task_id}] 报告生成完成")
+                                
+                                prefix = f"report_{source}_【{Path(file_path).stem}】"
+                                task_logger.info(f"[Task {task_id}] 开始保存报告...")
+                                
+                                saved_files = report_generator.save_report(report, format="html+md+pdf+word", prefix=prefix)
+                                task_logger.info(f"[Task {task_id}] 报告已保存: {saved_files}")
+                            except Exception as e:
+                                task_logger.error(f"[Task {task_id}] 报告生成失败: {str(e)}")
+                                import traceback
+                                task_logger.error(traceback.format_exc())
+                                saved_files = []
+                            
+                            for saved_file in saved_files:
+                                file_type = "html" if saved_file.endswith(".html") else "pdf" if saved_file.endswith(".pdf") else "word" if saved_file.endswith(".docx") else "markdown" if saved_file.endswith(".md") else "json"
+                                report_entry = {
+                                    "name": Path(saved_file).name,
+                                    "path": saved_file,
+                                    "type": file_type
+                                }
+                                if file_type in ["markdown", "html"]:
+                                    try:
+                                        with open(saved_file, 'r', encoding='utf-8') as f:
+                                            report_entry["content"] = f.read()
+                                    except Exception as e:
+                                        task_logger.warning(f"[Task {task_id}] 读取{file_type}文件内容失败: {e}")
+                                all_reports.append(report_entry)
+                        else:
+                            # 合并分析模式：只收集结果，不生成独立报告
+                            task_logger.info(f"[Task {task_id}] 合并分析模式，跳过独立报告生成")
                         
-                        for saved_file in saved_files:
-                            file_type = "html" if saved_file.endswith(".html") else "pdf" if saved_file.endswith(".pdf") else "word" if saved_file.endswith(".docx") else "markdown" if saved_file.endswith(".md") else "json"
-                            report_entry = {
-                                "name": Path(saved_file).name,
-                                "path": saved_file,
-                                "type": file_type
-                            }
-                            # 如果是MD或HTML文件，读取文件内容返回
-                            if file_type in ["markdown", "html"]:
-                                try:
-                                    with open(saved_file, 'r', encoding='utf-8') as f:
-                                        report_entry["content"] = f.read()
-                                except Exception as e:
-                                    task_logger.warning(f"[Task {task_id}] 读取{file_type}文件内容失败: {e}")
-                            all_reports.append(report_entry)
                         processed_files += 1
                     else:
                         task_logger.warning(f"[Task {task_id}] 文件处理未完成，状态: {result.status}")
@@ -1590,14 +1644,57 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                 task_info["message"] = f"处理文件 {Path(file_path).name} 时出错: {str(e)}"
                 continue
 
-        if len(all_results) > 1:
+        if (analysis_mode == "merged" and len(all_results) > 0) or (analysis_mode == "separate" and len(all_results) > 1):
             task_info["message"] = "正在生成综合报告..."
             task_info["progress"] = 95.0
             
             try:
-                combined_report = report_generator.generate_combined_report(all_results)
-                # 根据来源添加前缀区分：report_upload_combined 或 report_server_combined
-                prefix = f"report_{source}_combined"
+                llm_synthesis = ""
+                if analysis_mode == "merged":
+                    task_info["message"] = "正在进行LLM跨文件综合分析..."
+                    task_info["progress"] = 92.0
+                    save_task_info(task_id, task_info)
+                    
+                    task_logger.info(f"[Task {task_id}] 开始LLM跨文件综合分析")
+                    
+                    if content_callback:
+                        await content_callback(f"\n\n## 🤖 开始LLM跨文件综合分析\n\n正在对 {len(all_results)} 个文件的统计数据进行综合分析，请稍候...\n\n")
+                    
+                    from log_analyzer.processor.merged_processor import MergedProcessor
+                    merged_processor = MergedProcessor()
+                    file_paths_list = [r.file_path for r in all_results]
+                    
+                    merged_data = merged_processor.merge_results(
+                        [r.__dict__ for r in all_results],
+                        file_paths_list
+                    )
+                    merged_data["analysis_results"] = [r.__dict__ for r in all_results]
+                    merged_data["file_paths"] = file_paths_list
+                    
+                    synthesis_result = await merged_processor.synthesize_with_llm(merged_data, llm_client, content_callback)
+                    
+                    if synthesis_result.get("success"):
+                        llm_synthesis = synthesis_result["synthesis"]
+                        task_logger.info(f"[Task {task_id}] LLM综合分析完成，结果长度: {len(llm_synthesis)} 字符")
+                        
+                        if "stream_content" not in task_info:
+                            task_info["stream_content"] = []
+                        task_info["stream_content"].append({
+                            "timestamp": datetime.now().isoformat(),
+                            "content": f"\n## 🤖 LLM跨文件综合分析结果\n\n{llm_synthesis}",
+                            "file_index": 0,
+                            "chunk_index": 0
+                        })
+                        save_task_info(task_id, task_info)
+                    else:
+                        task_logger.warning(f"[Task {task_id}] LLM综合分析失败: {synthesis_result.get('error')}")
+                
+                combined_report = report_generator.generate_combined_report(all_results, llm_synthesis)
+                if archive_name:
+                    archive_stem = Path(archive_name).stem
+                    prefix = f"report_{source}_combined_{archive_stem}"
+                else:
+                    prefix = f"report_{source}_combined"
                 combined_files = report_generator.save_report(combined_report, format="html+md+pdf+word", prefix=prefix)
                 task_logger.info(f"[Task {task_id}] 综合报告已保存: {combined_files}")
                 for saved_file in combined_files:
@@ -1607,7 +1704,6 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
                         "path": saved_file,
                         "type": file_type
                     }
-                    # 如果是MD或HTML文件，读取文件内容返回
                     if file_type in ["markdown", "html"]:
                         try:
                             with open(saved_file, 'r', encoding='utf-8') as f:
@@ -1625,8 +1721,7 @@ h1{{color:#007AFF;}}pre{{background:#f5f5f7;padding:1rem;border-radius:8px;}}</s
         task_info["reports"] = all_reports
         
         task_logger.info(f"[Task {task_id}] 状态已更新，准备保存到文件")
-        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-            json.dump(task_info, f, indent=2)
+        save_task_info(task_id, task_info)
         task_logger.info(f"[Task {task_id}] 状态已保存到文件")
 
         if all_results and user_id:
@@ -1901,6 +1996,7 @@ async def process_from_path(
     logger.info(f"[{start_time.strftime('%Y-%m-%d %H:%M:%S')}] [参数] 文件模式: {request.file_patterns}")
     logger.info(f"[{start_time.strftime('%Y-%m-%d %H:%M:%S')}] [参数] 最大文件大小: {request.max_file_size}")
     logger.info(f"[{start_time.strftime('%Y-%m-%d %H:%M:%S')}] [参数] 选中文件数: {len(request.selected_files) if request.selected_files else 0}")
+    logger.info(f"[{start_time.strftime('%Y-%m-%d %H:%M:%S')}] [参数] 分析模式: {request.analysis_mode}")
     
     # 验证路径
     logger.info(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [步骤] 开始路径验证...")
@@ -1997,7 +2093,8 @@ async def process_from_path(
         task_id=task_id,
         file_paths=[f['path'] for f in files],
         user_id=current_user["user_id"],
-        task_info=task_info
+        task_info=task_info,
+        analysis_mode=request.analysis_mode
     )
     
     # 计算请求处理耗时
@@ -2027,7 +2124,8 @@ async def process_files_from_path(
     task_id: str,
     file_paths: List[str],
     user_id: str,
-    task_info: Dict[str, Any]
+    task_info: Dict[str, Any],
+    analysis_mode: str = "merged"
 ):
     """
     后台处理从路径读取的文件列表
@@ -2046,11 +2144,9 @@ async def process_files_from_path(
     )
     from .action_logger import record_task_start, record_task_complete, record_task_failed
     
-    # 初始化组件
     log_file, task_logger = setup_logging(task_id, file_paths, source="server")
     llm_config = load_llm_config()
     
-    # 记录任务开始
     record_task_start(user_id, task_id, file_paths[0] if file_paths else "")
     
     try:
@@ -2059,6 +2155,7 @@ async def process_files_from_path(
         from log_analyzer.parser.log_parser import LogParser
         from log_analyzer.checkpoint.manager import CheckpointManager
         from log_analyzer.processor.chunk_processor import ChunkProcessor
+        from log_analyzer.web.utils import extract_zip
         
         parser = LogParser(chunk_size=500000)
         
@@ -2081,18 +2178,53 @@ async def process_files_from_path(
             enable_checkpoint=False
         )
         
-        # 更新任务状态
+        expanded_file_paths = []
+        for fp in file_paths:
+            if fp.lower().endswith('.zip'):
+                try:
+                    extracted_files = extract_zip(Path(fp), user_reports_dir.parent / "uploads")
+                    for extracted in extracted_files:
+                        if extracted.lower().endswith(('.log', '.txt')):
+                            file_name_ext = Path(extracted).name
+                            is_valid = not (
+                                file_name_ext.startswith('.') or
+                                file_name_ext.startswith('_') or
+                                file_name_ext.startswith('~$') or
+                                file_name_ext.endswith('~') or
+                                file_name_ext == 'Thumbs.db' or
+                                file_name_ext == '.DS_Store'
+                            )
+                            if is_valid:
+                                expanded_file_paths.append(extracted)
+                except Exception as e:
+                    task_logger.error(f"ZIP解压失败: {str(e)}")
+            else:
+                expanded_file_paths.append(fp)
+        
+        file_paths = expanded_file_paths
+        total_files = len(file_paths)
+        
         task_info["status"] = "running"
         task_info["message"] = "开始处理文件..."
         task_info["progress"] = 5.0
         
-        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-            json.dump(task_info, f, indent=2)
+        save_task_info(task_id, task_info)
         
         all_results = []
         all_reports = []
         processed_files = 0
-        total_files = len(file_paths)
+        
+        async def content_callback(content):
+            if "stream_content" not in task_info:
+                task_info["stream_content"] = []
+            task_info["stream_content"].append({
+                "timestamp": datetime.now().isoformat(),
+                "content": content,
+                "file_index": idx,
+                "chunk_index": 0
+            })
+            task_logger.info(f"[Task {task_id}] [Stream] 收到内容片段，长度: {len(content)} 字符")
+            save_task_info(task_id, task_info)
         
         for idx, file_path in enumerate(file_paths):
             # 检查任务是否被取消
@@ -2101,8 +2233,7 @@ async def process_files_from_path(
                 task_info["status"] = "cancelled"
                 task_info["message"] = "任务已被用户取消"
                 task_info.pop("start_time", None)
-                with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                    json.dump(task_info, f, indent=2)
+                save_task_info(task_id, task_info)
                 return
             
             file_name = Path(file_path).name
@@ -2119,8 +2250,7 @@ async def process_files_from_path(
                     task_info["message"] = f"正在解析PCAP文件 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 5
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     from log_analyzer.processor.pcap_processor import PCAPProcessor
                     
@@ -2136,8 +2266,7 @@ async def process_files_from_path(
                     task_info["message"] = f"AI正在分析PCAP数据 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 10
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     task_logger.info(f"[Task {task_id}] 准备调用LLM分析PCAP数据...")
                     analysis_prompt = pcap_processor.generate_analysis_prompt()
@@ -2161,8 +2290,7 @@ async def process_files_from_path(
                     task_info["message"] = f"正在生成PCAP报告 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 15
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     report_data = {
                         "title": f"PCAP网络流量分析报告 - {file_name}",
@@ -2218,67 +2346,74 @@ async def process_files_from_path(
                     task_info["message"] = f"正在解析文件 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 5
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
+                    
+                    is_single_file = total_files == 1
+                    is_archive_file = file_path.lower().endswith('.zip')
+                    skip_llm_flag = (analysis_mode == "merged") and (not is_single_file or is_archive_file)
                     
                     result = await processor.process_file_async(
                         file_path=file_path,
                         resume=True,
-                        force_restart=True
+                        force_restart=True,
+                        content_callback=content_callback,
+                        skip_llm=skip_llm_flag
                     )
-                    all_results.append(result)
                     
                     # 更新状态：开始AI分析
                     task_info["message"] = f"AI正在分析文件 {idx + 1}/{total_files}: {file_name}"
                     task_info["progress"] = idx / total_files * 80 + 10
                     
-                    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                        json.dump(task_info, f, indent=2)
+                    save_task_info(task_id, task_info)
                     
                     task_logger.info(f"[Task {task_id}] 文件处理完成: {file_name}, 状态: {result.status}")
                     
                     if result.status == "completed":
-                        # 更新状态：生成报告
-                        task_info["message"] = f"正在生成报告 {idx + 1}/{total_files}: {file_name}"
-                        task_info["progress"] = idx / total_files * 80 + 15
+                        all_results.append(result)
                         
-                        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                            json.dump(task_info, f, indent=2)
-                        
-                        try:
-                            report = report_generator.generate_report(result)
-                            task_logger.info(f"[Task {task_id}] 报告生成完成")
+                        if analysis_mode == "separate" or total_files == 1:
+                            # 独立分析模式或单文件：生成独立报告
+                            task_info["message"] = f"正在生成报告 {idx + 1}/{total_files}: {file_name}"
+                            task_info["progress"] = idx / total_files * 80 + 15
                             
-                            prefix = f"report_{source}_【{Path(file_path).stem}】"
-                            task_logger.info(f"[Task {task_id}] 开始保存报告...")
+                            save_task_info(task_id, task_info)
                             
-                            saved_files = report_generator.save_report(report, format="html+md+pdf+word", prefix=prefix)
-                            task_logger.info(f"[Task {task_id}] 报告已保存: {saved_files}")
-                        except Exception as e:
-                            task_logger.error(f"[Task {task_id}] 报告生成失败: {str(e)}")
-                            import traceback
-                            task_logger.error(traceback.format_exc())
-                            saved_files = []
-                        
-                        for saved_file in saved_files:
-                            file_type = "html" if saved_file.endswith(".html") else \
-                                       "pdf" if saved_file.endswith(".pdf") else \
-                                       "word" if saved_file.endswith(".docx") else \
-                                       "markdown" if saved_file.endswith(".md") else "json"
-                            report_entry = {
-                                "name": Path(saved_file).name,
-                                "path": saved_file,
-                                "type": file_type,
-                                "source_file": file_path
-                            }
-                            # 如果是MD或HTML文件，读取文件内容返回
-                            if file_type in ["markdown", "html"]:
-                                try:
-                                    with open(saved_file, 'r', encoding='utf-8') as f:
-                                        report_entry["content"] = f.read()
-                                except Exception as e:
-                                    task_logger.warning(f"[Task {task_id}] 读取{file_type}文件内容失败: {e}")
-                            all_reports.append(report_entry)
+                            try:
+                                report = report_generator.generate_report(result)
+                                task_logger.info(f"[Task {task_id}] 报告生成完成")
+                                
+                                prefix = f"report_{source}_【{Path(file_path).stem}】"
+                                task_logger.info(f"[Task {task_id}] 开始保存报告...")
+                                
+                                saved_files = report_generator.save_report(report, format="html+md+pdf+word", prefix=prefix)
+                                task_logger.info(f"[Task {task_id}] 报告已保存: {saved_files}")
+                            except Exception as e:
+                                task_logger.error(f"[Task {task_id}] 报告生成失败: {str(e)}")
+                                import traceback
+                                task_logger.error(traceback.format_exc())
+                                saved_files = []
+                            
+                            for saved_file in saved_files:
+                                file_type = "html" if saved_file.endswith(".html") else \
+                                           "pdf" if saved_file.endswith(".pdf") else \
+                                           "word" if saved_file.endswith(".docx") else \
+                                           "markdown" if saved_file.endswith(".md") else "json"
+                                report_entry = {
+                                    "name": Path(saved_file).name,
+                                    "path": saved_file,
+                                    "type": file_type,
+                                    "source_file": file_path
+                                }
+                                if file_type in ["markdown", "html"]:
+                                    try:
+                                        with open(saved_file, 'r', encoding='utf-8') as f:
+                                            report_entry["content"] = f.read()
+                                    except Exception as e:
+                                        task_logger.warning(f"[Task {task_id}] 读取{file_type}文件内容失败: {e}")
+                                all_reports.append(report_entry)
+                        else:
+                            # 合并分析模式：只收集结果，不生成独立报告
+                            task_logger.info(f"[Task {task_id}] 合并分析模式，跳过独立报告生成")
                         
                         processed_files += 1
                     else:
@@ -2290,16 +2425,55 @@ async def process_files_from_path(
                 task_logger.error(traceback.format_exc())
                 continue
         
-        if len(all_results) > 1:
+        if (analysis_mode == "merged" and len(all_results) > 0) or (analysis_mode == "separate" and len(all_results) > 1):
             task_info["message"] = "正在生成综合报告..."
             task_info["progress"] = 95
             
-            with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-                json.dump(task_info, f, indent=2)
+            save_task_info(task_id, task_info)
             
             try:
-                combined_report = report_generator.generate_combined_report(all_results)
-                combined_files = report_generator.save_report(combined_report, format="html+md+pdf+word", prefix=f"path_combined_{Path(file_paths[0]).stem}")
+                llm_synthesis = ""
+                if analysis_mode == "merged":
+                    task_info["message"] = "正在进行LLM跨文件综合分析..."
+                    task_info["progress"] = 92
+                    save_task_info(task_id, task_info)
+                    
+                    task_logger.info(f"[Task {task_id}] 开始LLM跨文件综合分析")
+                    
+                    if content_callback:
+                        await content_callback(f"\n\n## 🤖 开始LLM跨文件综合分析\n\n正在对 {len(all_results)} 个文件的统计数据进行综合分析，请稍候...\n\n")
+                    
+                    from log_analyzer.processor.merged_processor import MergedProcessor
+                    merged_processor = MergedProcessor()
+                    file_paths_list = [r.file_path for r in all_results]
+                    
+                    merged_data = merged_processor.merge_results(
+                        [r.__dict__ for r in all_results],
+                        file_paths_list
+                    )
+                    merged_data["analysis_results"] = [r.__dict__ for r in all_results]
+                    merged_data["file_paths"] = file_paths_list
+                    
+                    synthesis_result = await merged_processor.synthesize_with_llm(merged_data, llm_client, content_callback)
+                    
+                    if synthesis_result.get("success"):
+                        llm_synthesis = synthesis_result["synthesis"]
+                        task_logger.info(f"[Task {task_id}] LLM综合分析完成，结果长度: {len(llm_synthesis)} 字符")
+                        
+                        if "stream_content" not in task_info:
+                            task_info["stream_content"] = []
+                        task_info["stream_content"].append({
+                            "timestamp": datetime.now().isoformat(),
+                            "content": f"\n## 🤖 LLM跨文件综合分析结果\n\n{llm_synthesis}",
+                            "file_index": 0,
+                            "chunk_index": 0
+                        })
+                        save_task_info(task_id, task_info)
+                    else:
+                        task_logger.warning(f"[Task {task_id}] LLM综合分析失败: {synthesis_result.get('error')}")
+                
+                combined_report = report_generator.generate_combined_report(all_results, llm_synthesis)
+                combined_files = report_generator.save_report(combined_report, format="html+md+pdf+word", prefix=f"report_server_combined")
                 
                 task_logger.info(f"[Task {task_id}] 综合报告已保存: {combined_files}")
                 
@@ -2314,7 +2488,6 @@ async def process_files_from_path(
                         "type": file_type,
                         "is_combined": True
                     }
-                    # 如果是MD或HTML文件，读取文件内容返回
                     if file_type in ["markdown", "html"]:
                         try:
                             with open(saved_file, 'r', encoding='utf-8') as f:
@@ -2334,8 +2507,7 @@ async def process_files_from_path(
         # 清理开始时间（不再需要超时检测）
         task_info.pop("start_time", None)
         
-        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-            json.dump(task_info, f, indent=2)
+        save_task_info(task_id, task_info)
         
         task_logger.info(f"[Task {task_id}] 任务完成！成功处理 {processed_files}/{total_files} 个文件")
         
@@ -2358,13 +2530,26 @@ async def process_files_from_path(
         # 清理开始时间（不再需要超时检测）
         task_info.pop("start_time", None)
         
-        with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-            json.dump(task_info, f, indent=2)
+        save_task_info(task_id, task_info)
 @app.post("/api/upload")
-async def upload_file(file: UploadFile = File(...), current_user: Dict = Depends(get_current_user)):
-    """上传文件接口（需要认证）"""
+async def upload_file(
+    file: UploadFile = File(...),
+    analysis_mode: str = Form("merged"),
+    current_user: Dict = Depends(get_current_user)
+):
+    """上传文件接口（需要认证）
+    
+    参数：
+    - file: 上传的文件
+    - analysis_mode: 分析模式（merged | separate）
+      - merged: 默认，合并分析模式，压缩包内多文件合并分析
+      - separate: 独立分析模式，每个文件独立分析
+    """
     try:
+        logging.info(f"[UPLOAD] 开始上传文件: {file.filename}, 分析模式: {analysis_mode}")
+        
         if not file.filename.lower().endswith(SUPPORTED_EXTENSIONS):
+            logging.warning(f"[UPLOAD] 文件类型不支持: {file.filename}")
             return JSONResponse({
                 "code": 1,
                 "message": f"不支持的文件类型: {file.filename}\n支持的类型: {', '.join(SUPPORTED_EXTENSIONS)}",
@@ -2373,30 +2558,33 @@ async def upload_file(file: UploadFile = File(...), current_user: Dict = Depends
 
         user_upload_dir = get_user_upload_dir(current_user["user_id"])
         file_path = user_upload_dir / file.filename
+        
+        logging.info(f"[UPLOAD] 开始读取文件内容: {file.filename}")
         content = await file.read()
+        logging.info(f"[UPLOAD] 文件读取完成: {file.filename}, 大小: {len(content)} bytes")
 
+        logging.info(f"[UPLOAD] 开始保存文件: {file_path}")
         with open(file_path, "wb") as buffer:
             buffer.write(content)
+        logging.info(f"[UPLOAD] 文件保存完成: {file_path}")
 
         # 记录文件上传操作日志
         record_file_upload(current_user["user_id"], file.filename, len(content))
 
         result_files = []
-        if file.filename.lower().endswith('.zip'):
+        is_archive = file.filename.lower().endswith('.zip')
+
+        if is_archive:
+            logging.info(f"[UPLOAD] 开始解压ZIP文件: {file_path}")
             try:
                 extracted_files = extract_zip(file_path, user_upload_dir)
+                logging.info(f"[UPLOAD] ZIP解压完成: {file_path}, 提取了 {len(extracted_files)} 个文件")
+                
                 for extracted in extracted_files:
                     if extracted.lower().endswith(('.log', '.txt')):
                         file_size_bytes = os.path.getsize(extracted) if os.path.exists(extracted) else 0
                         file_name = Path(extracted).name
                         
-                        # 跨平台隐藏文件和临时文件过滤规则：
-                        # 1. 不以 . 开头（Unix/Linux隐藏文件）
-                        # 2. 不以 _ 开头（临时文件、重复文件）
-                        # 3. 不以 ~$ 开头（Windows Office临时文件）
-                        # 4. 不以 ~ 结尾（Unix备份文件）
-                        # 5. 不是 Thumbs.db（Windows缩略图缓存）
-                        # 6. 不是 .DS_Store（macOS隐藏文件）
                         is_valid = not (
                             file_name.startswith('.') or
                             file_name.startswith('_') or
@@ -2413,10 +2601,11 @@ async def upload_file(file: UploadFile = File(...), current_user: Dict = Depends
                                 'size': format_bytes(file_size_bytes),
                                 'size_bytes': file_size_bytes
                             })
+                logging.info(f"[UPLOAD] 有效日志文件数: {len(result_files)}")
             except Exception as e:
-                logging.error(f"ZIP解压失败: {str(e)}")
+                logging.error(f"[UPLOAD] ZIP解压失败: {str(e)}")
 
-        if not file.filename.lower().endswith('.zip') or len(result_files) == 0:
+        if not is_archive or len(result_files) == 0:
             result_files.append({
                 'path': str(file_path),
                 'name': file.filename,
@@ -2424,9 +2613,27 @@ async def upload_file(file: UploadFile = File(...), current_user: Dict = Depends
                 'size_bytes': len(content)
             })
 
-        # 清理超出限制的旧上传文件
+        final_result_files = []
+        if is_archive and analysis_mode == "merged" and len(result_files) > 1:
+            final_result_files.append({
+                'path': str(file_path),
+                'name': file.filename,
+                'size': format_bytes(len(content)),
+                'size_bytes': len(content),
+                'is_archive': True,
+                'analysis_mode': 'merged',
+                'contained_files': result_files
+            })
+        else:
+            for rf in result_files:
+                rf['is_archive'] = False
+                rf['analysis_mode'] = analysis_mode
+            final_result_files = result_files
+
         cleanup_old_uploads(current_user["user_id"])
 
+        logging.info(f"[UPLOAD] 上传完成: {file.filename}, 最终文件数: {len(final_result_files)}")
+        
         return JSONResponse({
             "code": 0,
             "message": "上传成功",
@@ -2435,10 +2642,14 @@ async def upload_file(file: UploadFile = File(...), current_user: Dict = Depends
                 "file_path": str(file_path),
                 "file_name": file.filename,
                 "file_size": format_bytes(len(content)),
-                "extracted_files": result_files
+                "extracted_files": final_result_files,
+                "is_archive": is_archive,
+                "analysis_mode": analysis_mode,
+                "total_files": len(result_files)
             }
         })
     except Exception as e:
+        logging.error(f"[UPLOAD] 上传失败: {str(e)}", exc_info=True)
         return JSONResponse({
             "code": 1,
             "message": str(e),
@@ -2704,10 +2915,20 @@ async def start_processing(
                     "message": error,
                     "data": None
                 }, status_code=400)
-            file_paths = files
+            file_paths = [f["path"] for f in files]
     else:
-        # 上传文件：原有逻辑
-        if request.file_path:
+        # 上传文件：支持多文件处理
+        if request.file_paths and len(request.file_paths) > 0:
+            # 多文件模式：直接使用传递的文件路径列表
+            for fp in request.file_paths:
+                if not Path(fp).exists():
+                    return JSONResponse({
+                        "code": 1,
+                        "message": f"文件不存在: {fp}",
+                        "data": None
+                    }, status_code=404)
+                file_paths.append(fp)
+        elif request.file_path:
             if not Path(request.file_path).exists():
                 return JSONResponse({
                     "code": 1,
@@ -2755,7 +2976,9 @@ async def start_processing(
         "user_id": current_user["user_id"],
         "reports_dir": str(user_reports_dir),
         "checkpoints_dir": str(user_checkpoints_dir),
-        "source": request.source  # 记录来源
+        "source": request.source,  # 记录来源
+        "analysis_mode": request.analysis_mode,  # 记录分析模式
+        "archive_name": request.archive_name  # 记录原始压缩包文件名
     }
 
     background_tasks.add_task(
@@ -2764,7 +2987,9 @@ async def start_processing(
         file_paths,
         actual_chunk_size,  # 使用处理后的 chunk_size
         request.force_restart,
-        request.source  # 传递来源参数
+        request.source,  # 传递来源参数
+        request.analysis_mode,  # 传递分析模式参数
+        request.archive_name  # 传递压缩包文件名
     )
 
     return JSONResponse({
@@ -2816,7 +3041,8 @@ async def get_task_status(task_id: str, current_user: Dict = Depends(get_current
             "progress": task_info["progress"],
             "message": task_info["message"],
             "reports": task_info.get("reports"),
-            "error": task_info.get("error")
+            "error": task_info.get("error"),
+            "stream_content": task_info.get("stream_content", [])
         }
     })
 
@@ -2881,8 +3107,7 @@ async def cancel_task(task_id: str, current_user: Dict = Depends(get_current_use
                     background_task.cancel()
                     logger.info(f"[Task {task_id}] 已发送取消请求到后台任务")
     
-    with open(TASKS_DIR / f"{task_id}.json", 'w') as f:
-        json.dump(task_info, f, indent=2)
+    save_task_info(task_id, task_info)
 
     logger.info(f"[Task {task_id}] 任务已被用户取消")
 

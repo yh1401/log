@@ -741,8 +741,15 @@ class ReportGenerator:
         self.output_dir = output_dir
         ensure_dir(output_dir)
 
-    def generate_combined_report(self, results: List[ProcessingResult]) -> Report:
-        """生成多个文件的综合分析报告"""
+    def generate_combined_report(self, results: List[ProcessingResult], llm_synthesis: str = "") -> Report:
+        """生成多个文件的综合分析报告
+        
+        Args:
+            results: 多个文件的分析结果列表
+            llm_synthesis: LLM综合分析结果（可选，通过 MergedProcessor.synthesize_with_llm 生成）
+        """
+        from log_analyzer.processor.merged_processor import MergedProcessor
+        
         total_lines = sum(r.total_lines for r in results)
         total_errors = sum(
             r.statistics.get('by_level', {}).get('ERROR', 0) +
@@ -766,25 +773,59 @@ class ReportGenerator:
             metadata={
                 'total_files': len(results),
                 'processed_files': processed_files,
-                'file_names': [os.path.basename(r.file_path) for r in results]
+                'file_names': [os.path.basename(r.file_path) for r in results],
+                'has_llm_synthesis': bool(llm_synthesis)
             }
         )
 
-        # 添加概览
+        file_paths = [r.file_path for r in results]
+        
+        merged_processor = MergedProcessor()
+        merged_data = merged_processor.merge_results(
+            [r.__dict__ for r in results],
+            file_paths
+        )
+
         report.sections.append(self._create_combined_overview_section(results))
         
-        # 添加各文件摘要
+        report.sections.append(self._create_file_types_section(results, file_paths))
+        
         report.sections.append(self._create_file_summaries_section(results))
         
-        # 添加综合统计
         report.sections.append(self._create_combined_statistics_section(results))
         
-        # 添加综合建议
-        report.sections.append(self._create_combined_suggestions_section(results))
+        report.sections.append(self._create_correlation_analysis_section(merged_data))
+        
+        report.sections.append(self._create_timeline_section(merged_data))
+        
+        report.sections.append(self._create_causal_analysis_section(merged_data))
+        
+        if llm_synthesis:
+            report.sections.append(self._create_llm_synthesis_section(llm_synthesis))
+        
+        if llm_synthesis:
+            report.sections.append(self._create_combined_suggestions_section(results, llm_synthesis))
+        else:
+            report.sections.append(self._create_combined_suggestions_section(results))
 
         report.summary = self._generate_combined_summary(results)
+        if llm_synthesis:
+            report.summary = llm_synthesis[:300] + "..." if len(llm_synthesis) > 300 else llm_synthesis
 
         return report
+    
+    def _create_llm_synthesis_section(self, synthesis: str) -> 'ReportSection':
+        """创建LLM综合分析章节
+        
+        这个章节包含通过一次LLM调用生成的跨文件综合分析结果，
+        包括综合根因分析、跨文件事件传播路径、整体处置建议等。
+        """
+        return ReportSection(
+            title="7. LLM综合分析",
+            content=synthesis,
+            section_type="llm_synthesis",
+            data={}
+        )
 
     def generate_report(self, result: ProcessingResult) -> Report:
         total_errors = (
@@ -4048,27 +4089,43 @@ class ReportGenerator:
             data=all_stats
         )
 
-    def _create_combined_suggestions_section(self, results: List[ProcessingResult]) -> ReportSection:
-        """创建综合建议部分"""
-        all_suggestions = []
+    def _create_combined_suggestions_section(self, results: List[ProcessingResult], llm_synthesis: str = "") -> ReportSection:
+        """创建综合建议部分
         
-        for result in results:
-            for analysis in result.analysis_results:
-                if analysis.suggestions:
-                    all_suggestions.extend(analysis.suggestions)
-        
-        # 去重并排序
-        unique_suggestions = list(dict.fromkeys(all_suggestions))
-        
-        content = "基于所有文件的分析，以下是综合解决建议：\n\n"
-        for idx, suggestion in enumerate(unique_suggestions[:5], 1):
-            content += f"{idx}. {suggestion}\n"
+        当有LLM综合分析结果时，使用LLM的建议内容；否则使用各文件分析结果的建议。
+        """
+        if llm_synthesis:
+            import re
+            suggestions_match = re.search(r'##\s*五、?\s*处置建议[\s\S]*?(?=##\s*(六|七|八|九|十|附录|$))', llm_synthesis)
+            if suggestions_match:
+                content = suggestions_match.group(0).strip()
+            else:
+                content = "基于所有文件的分析，以下是综合解决建议：\n\n"
+                content += "请参考上面的LLM综合分析章节获取详细的处置建议。"
+        else:
+            all_suggestions = []
+            
+            for result in results:
+                for analysis in result.analysis_results:
+                    if analysis.suggestions:
+                        all_suggestions.extend(analysis.suggestions)
+            
+            unique_suggestions = list(dict.fromkeys(all_suggestions))
+            
+            content = "基于所有文件的分析，以下是综合解决建议：\n\n"
+            if unique_suggestions:
+                for idx, suggestion in enumerate(unique_suggestions[:5], 1):
+                    content += f"{idx}. {suggestion}\n"
+            else:
+                content += "暂无具体建议。"
+
+        total_suggestions = len(unique_suggestions) if 'unique_suggestions' in locals() else 0
 
         return ReportSection(
             title="综合解决建议",
             content=content.strip(),
             section_type="suggestions",
-            data={'total_suggestions': len(unique_suggestions)}
+            data={'total_suggestions': total_suggestions}
         )
 
     def _generate_combined_summary(self, results: List[ProcessingResult]) -> str:
@@ -4085,6 +4142,134 @@ class ReportGenerator:
         summary += f"识别了 {total_errors:,} 个错误。"
         
         return summary
+    
+    def _create_file_types_section(self, results: List[ProcessingResult], file_paths: List[str]) -> ReportSection:
+        """创建文件类型分类章节"""
+        from log_analyzer.processor.log_type_classifier import LogTypeClassifier
+        
+        classifier = LogTypeClassifier()
+        type_info = []
+        
+        for fp in file_paths:
+            info = classifier.classify(fp)
+            type_info.append(info)
+        
+        content = "### 文件类型分布\n\n"
+        
+        type_counts = {}
+        for info in type_info:
+            t = info["log_type"]
+            type_counts[t] = type_counts.get(t, 0) + 1
+        
+        for log_type, count in type_counts.items():
+            desc = classifier.get_type_description(log_type)
+            content += f"- **{desc}**: {count} 个文件\n"
+        
+        content += "\n### 详细分类\n\n"
+        for info in type_info:
+            desc = classifier.get_type_description(info["log_type"])
+            content += f"- `{info['file_name']}`: {desc} (置信度: {info['confidence']:.2%})\n"
+        
+        return ReportSection(
+            title="文件类型分类",
+            content=content.strip(),
+            section_type="file_types",
+            data={'type_info': type_info}
+        )
+    
+    def _create_correlation_analysis_section(self, merged_data: Dict[str, Any]) -> ReportSection:
+        """创建关联分析章节"""
+        corr = merged_data.get("correlation_analysis", {})
+        content = ""
+        
+        if corr.get("common_error_ids"):
+            content += "### 跨文件共同错误ID\n\n"
+            for item in corr["common_error_ids"][:10]:
+                content += f"- **{item['id']}**: 出现在 {', '.join(item['files'])}\n"
+        
+        if corr.get("common_request_ids"):
+            content += "\n### 跨文件共同请求ID\n\n"
+            for item in corr["common_request_ids"][:10]:
+                content += f"- **{item['id']}**: 出现在 {', '.join(item['files'])}\n"
+        
+        if corr.get("cross_file_errors"):
+            content += "\n### 跨文件相似错误\n\n"
+            for item in corr["cross_file_errors"][:10]:
+                content += f"- **{item['file1']}** ↔ **{item['file2']}** (相似度: {item['similarity']:.2%})\n"
+                content += f"  - {item['message1']}\n"
+                content += f"  - {item['message2']}\n"
+        
+        if corr.get("causal_links"):
+            content += "\n### 潜在因果关系链\n\n"
+            for item in corr["causal_links"]:
+                content += f"- **{item['cause_file']}** 的「{item['cause']}」可能导致 **{item['effect_file']}** 的「{item['effect']}」\n"
+        
+        if not content.strip():
+            content = "未发现明显的跨文件关联关系。"
+        
+        return ReportSection(
+            title="跨文件关联分析",
+            content=content.strip(),
+            section_type="correlation",
+            data=corr
+        )
+    
+    def _create_timeline_section(self, merged_data: Dict[str, Any]) -> ReportSection:
+        """创建时间线章节"""
+        timeline = merged_data.get("timeline", [])
+        
+        if not timeline:
+            return ReportSection(
+                title="事件时间线",
+                content="未提取到有效的时间戳信息。",
+                section_type="timeline",
+                data=[]
+            )
+        
+        content = "### 按时间排序的关键事件\n\n"
+        
+        for event in timeline[:30]:
+            status_icon = "🔴" if event.get("is_error") else "🔵"
+            content += f"{status_icon} **{event['timestamp']}** - {event['file']}\n"
+            if event.get("content_preview"):
+                content += f"  {event['content_preview']}\n"
+        
+        return ReportSection(
+            title="事件时间线",
+            content=content.strip(),
+            section_type="timeline",
+            data=timeline
+        )
+    
+    def _create_causal_analysis_section(self, merged_data: Dict[str, Any]) -> ReportSection:
+        """创建因果分析章节"""
+        causal = merged_data.get("causal_analysis", {})
+        content = ""
+        
+        if causal.get("root_causes"):
+            content += "### 识别到的潜在根因\n\n"
+            for i, root in enumerate(causal["root_causes"], 1):
+                content += f"{i}. **{root['file']}**: {root['description']}\n"
+        
+        if causal.get("propagation_paths"):
+            content += "\n### 问题传播路径\n\n"
+            for path in causal["propagation_paths"]:
+                content += f"- **{path['from']}** → **{path['to']}**: {path['description']}\n"
+        
+        if causal.get("causal_chains"):
+            content += "\n### 因果关系链\n\n"
+            for chain in causal["causal_chains"]:
+                content += f"- **{chain['file']}**: {chain['description']}\n"
+        
+        if not content.strip():
+            content = "未发现明确的因果关系链。建议结合关联分析和时间线进行进一步排查。"
+        
+        return ReportSection(
+            title="根因与传播分析",
+            content=content.strip(),
+            section_type="causal",
+            data=causal
+        )
 
     def generate_batch_reports(
         self,

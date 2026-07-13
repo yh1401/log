@@ -221,6 +221,13 @@
             font-size: 0.8125rem;
         }
 
+        .file-archive-info {
+            color: var(--apple-blue);
+            font-size: 0.75rem;
+            margin-top: 2px;
+            font-weight: 500;
+        }
+
         .btn {
             padding: 8px 16px;
             border: none;
@@ -736,6 +743,24 @@
         .stream-status {
             font-size: 0.75rem;
             color: var(--apple-gray);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .stream-status .spinner {
+            width: 12px;
+            height: 12px;
+            border: 2px solid rgba(0, 113, 227, 0.2);
+            border-top-color: var(--apple-blue);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            display: inline-block;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
         }
 
         .stream-status.active {
@@ -1178,6 +1203,22 @@
                             使用 LLM 分析（取消则使用规则模式）
                         </label>
                     </div>
+                    <div class="setting-item">
+                        <label class="setting-label" style="display: block; margin-bottom: 8px;">分析模式</label>
+                        <div style="display: flex; gap: 8px;">
+                            <label style="flex: 1;">
+                                <input type="radio" name="analysisMode" value="merged" checked style="margin-right: 6px;">
+                                <span style="font-size: 0.875rem;">合并分析</span>
+                            </label>
+                            <label style="flex: 1;">
+                                <input type="radio" name="analysisMode" value="separate" style="margin-right: 6px;">
+                                <span style="font-size: 0.875rem;">独立分析</span>
+                            </label>
+                        </div>
+                        <div style="font-size: 0.75rem; color: var(--apple-gray); margin-top: 4px;">
+                            合并分析：多个文件一起分析，生成一份综合报告（推荐）；独立分析：每个文件单独分析，分别生成报告
+                        </div>
+                    </div>
                     <div class="setting-item" style="display: none;">
                         <label class="setting-label checkbox-label">
                             <input type="checkbox" id="forceRestart">
@@ -1440,7 +1481,7 @@
                                 </div>
 
                                 <!-- 最大文件大小 -->
-                                <div>
+                                <div style="margin-bottom: 12px;">
                                     <label class="setting-label" style="display: block; margin-bottom: 6px;">最大文件大小 (MB)</label>
                                     <input 
                                         type="number" 
@@ -1450,6 +1491,21 @@
                                         min="1"
                                         max="10000"
                                     >
+                                </div>
+
+                                <!-- 分析模式 -->
+                                <div>
+                                    <label class="setting-label" style="display: block; margin-bottom: 6px;">分析模式</label>
+                                    <div style="display: flex; gap: 8px;">
+                                        <label style="flex: 1;">
+                                            <input type="radio" name="serverAnalysisMode" value="merged" checked style="margin-right: 6px;">
+                                            <span style="font-size: 0.875rem;">合并分析</span>
+                                        </label>
+                                        <label style="flex: 1;">
+                                            <input type="radio" name="serverAnalysisMode" value="separate" style="margin-right: 6px;">
+                                            <span style="font-size: 0.875rem;">独立分析</span>
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1947,7 +2003,7 @@
             streamContent = '';
             streamContentEl.textContent = '';
             streamContainer.style.display = 'block';
-            streamStatus.textContent = '连接中...';
+            streamStatus.innerHTML = '<span class="spinner"></span>连接中...';
             streamStatus.className = 'stream-status';
             
             try {
@@ -1956,7 +2012,7 @@
                 eventSource.addEventListener('progress', function(event) {
                     try {
                         const data = JSON.parse(event.data);
-                        streamStatus.textContent = `进度: ${data.progress}%`;
+                        streamStatus.innerHTML = `<span class="spinner"></span>正在处理... ${data.progress}%`;
                         streamStatus.className = 'stream-status active';
                     } catch (e) {
                         console.error('解析进度事件失败:', e);
@@ -1969,7 +2025,7 @@
                         streamContent += data.content;
                         streamContentEl.innerHTML = markdownToHtml(streamContent);
                         streamContentEl.scrollTop = streamContentEl.scrollHeight;
-                        streamStatus.textContent = '接收中...';
+                        streamStatus.innerHTML = '<span class="spinner"></span>接收中...';
                         streamStatus.className = 'stream-status active';
                     } catch (e) {
                         console.error('解析流式内容事件失败:', e);
@@ -1980,7 +2036,7 @@
                     try {
                         const data = JSON.parse(event.data);
                         taskCompleted = true;
-                        streamStatus.textContent = '报告已生成';
+                        streamStatus.innerHTML = '报告已生成 ✓';
                         streamStatus.className = 'stream-status active';
                         setTimeout(function() {
                             if (eventSource) {
@@ -1995,36 +2051,36 @@
                 
                 eventSource.addEventListener('error', function(event) {
                     if (taskCompleted) {
-                        streamStatus.textContent = '完成';
+                        streamStatus.innerHTML = '完成 ✓';
                         streamStatus.className = 'stream-status active';
                         if (eventSource) {
                             eventSource.close();
                             eventSource = null;
                         }
                     } else if (eventSource.readyState === EventSource.CLOSED) {
-                        streamStatus.textContent = '连接已关闭';
+                        streamStatus.innerHTML = '连接已关闭';
                         streamStatus.className = 'stream-status error';
                     } else {
-                        streamStatus.textContent = '重连中...';
+                        streamStatus.innerHTML = '<span class="spinner"></span>重连中...';
                         streamStatus.className = 'stream-status';
                     }
                 });
                 
                 eventSource.addEventListener('failed', function(event) {
                     taskCompleted = true;
-                    streamStatus.textContent = '任务失败';
+                    streamStatus.innerHTML = '任务失败 ✗';
                     streamStatus.className = 'stream-status error';
                 });
                 
                 eventSource.addEventListener('cancelled', function(event) {
                     taskCompleted = true;
-                    streamStatus.textContent = '任务已取消';
+                    streamStatus.innerHTML = '任务已取消 ✗';
                     streamStatus.className = 'stream-status error';
                 });
                 
             } catch (e) {
                 console.error('创建 EventSource 失败:', e);
-                streamStatus.textContent = '流式输出不可用';
+                streamStatus.innerHTML = '流式输出不可用';
                 streamStatus.className = 'stream-status error';
             }
         }
@@ -2898,61 +2954,78 @@ let selectedServerFiles = [];
                     const data = result.data;
                     if (data.extracted_files && data.extracted_files.length > 0) {
                         for (const extractedFile of data.extracted_files) {
-                            let filePath, fileName, fileSize, fileSizeBytes;
-                            if (typeof extractedFile === 'string') {
-                                filePath = extractedFile;
-                                fileName = extractedFile.split('/').pop();
-                                fileSize = '提取文件';
-                                fileSizeBytes = 0;
-                            } else {
-                                filePath = extractedFile.path;
-                                fileName = extractedFile.name;
-                                fileSize = extractedFile.size || '提取文件';
-                                fileSizeBytes = extractedFile.size_bytes || 0;
-                            }
-
-                            const ext = filePath.toLowerCase();
-                            
-                            // 跨平台隐藏文件和临时文件过滤规则：
-                            // 1. 文件扩展名必须是 .log 或 .txt
-                            // 2. 不以 . 开头（Unix/Linux隐藏文件）
-                            // 3. 不以 _ 开头（临时文件、重复文件）
-                            // 4. 不以 ~$ 开头（Windows Office临时文件）
-                            // 5. 不以 ~ 结尾（Unix备份文件）
-                            // 6. 不是 Thumbs.db（Windows缩略图缓存）
-                            // 7. 不是 .DS_Store（macOS隐藏文件）
-                            const isValid = (ext.endsWith('.log') || ext.endsWith('.txt')) && 
-                                !fileName.startsWith('.') && 
-                                !fileName.startsWith('_') && 
-                                !fileName.startsWith('~$') && 
-                                !fileName.endsWith('~') && 
-                                fileName !== 'Thumbs.db' && 
-                                fileName !== '.DS_Store';
-                            
-                            if (isValid) {
+                            if (typeof extractedFile === 'object' && extractedFile.is_archive && extractedFile.contained_files) {
+                                // 合并分析模式：压缩包作为整体处理，不展开内部文件
+                                const fileName = extractedFile.name;
+                                const fileSize = extractedFile.size || '未知';
+                                const fileSizeBytes = extractedFile.size_bytes || 0;
+                                const archivePath = extractedFile.path;
+                                const containedFiles = extractedFile.contained_files || [];
                                 
-                                // 检查路径是否已存在
-                                const pathExists = selectedFiles.some(f => f.path === filePath);
-                                // 检查文件名是否已存在（处理同名文件）
-                                const nameExists = selectedFiles.some(f => f.name === fileName);
-                                
+                                const pathExists = selectedFiles.some(f => f.path === archivePath);
                                 if (!pathExists) {
-                                    let displayName = fileName;
-                                    // 如果文件名重复，添加路径信息区分
-                                    if (nameExists) {
-                                        const dirName = filePath.split('/').slice(-2, -1)[0];
-                                        displayName = `${dirName}/${fileName}`;
-                                    }
-                                    
                                     selectedFiles.push({
-                                        path: filePath,
-                                        name: displayName,
+                                        path: archivePath,
+                                        name: fileName,
                                         size: fileSizeBytes,
                                         size_str: fileSize,
                                         uploaded: true,
                                         extracted: true,
-                                        source: 'upload'  // 标识来源
+                                        source: 'upload',
+                                        is_archive: true,
+                                        is_archive_member: false,
+                                        archive_path: archivePath,
+                                        contained_files: containedFiles,
+                                        contained_file_count: containedFiles.length,
+                                        analysis_mode: extractedFile.analysis_mode || 'merged'
                                     });
+                                }
+                            } else {
+                                // 普通文件或独立分析模式
+                                let filePath, fileName, fileSize, fileSizeBytes;
+                                if (typeof extractedFile === 'string') {
+                                    filePath = extractedFile;
+                                    fileName = extractedFile.split('/').pop();
+                                    fileSize = '提取文件';
+                                    fileSizeBytes = 0;
+                                } else {
+                                    filePath = extractedFile.path;
+                                    fileName = extractedFile.name;
+                                    fileSize = extractedFile.size || '提取文件';
+                                    fileSizeBytes = extractedFile.size_bytes || 0;
+                                }
+
+                                const ext = filePath.toLowerCase();
+                                
+                                const isValid = (ext.endsWith('.log') || ext.endsWith('.txt')) && 
+                                    !fileName.startsWith('.') && 
+                                    !fileName.startsWith('_') && 
+                                    !fileName.startsWith('~$') && 
+                                    !fileName.endsWith('~') && 
+                                    fileName !== 'Thumbs.db' && 
+                                    fileName !== '.DS_Store';
+                                
+                                if (isValid) {
+                                    const pathExists = selectedFiles.some(f => f.path === filePath);
+                                    const nameExists = selectedFiles.some(f => f.name === fileName);
+                                    
+                                    if (!pathExists) {
+                                        let displayName = fileName;
+                                        if (nameExists) {
+                                            const dirName = filePath.split('/').slice(-2, -1)[0];
+                                            displayName = `${dirName}/${fileName}`;
+                                        }
+                                        
+                                        selectedFiles.push({
+                                            path: filePath,
+                                            name: displayName,
+                                            size: fileSizeBytes,
+                                            size_str: fileSize,
+                                            uploaded: true,
+                                            extracted: true,
+                                            source: 'upload'
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -2989,18 +3062,28 @@ let selectedServerFiles = [];
                 return;
             }
 
-            container.innerHTML = uploadedOnly.map((file, index) => `
+            container.innerHTML = uploadedOnly.map((file, index) => {
+                const isArchive = file.is_archive;
+                const icon = file.source === 'server' ? '🖥️' : (isArchive ? '📦' : '📄');
+                const extraInfo = isArchive 
+                    ? `<div class="file-archive-info">包含 ${file.contained_file_count || 0} 个文件 (${file.analysis_mode || 'merged'}分析)</div>`
+                    : '';
+                const sourceText = file.source === 'server' ? '(服务器文件)' : '(上传文件)';
+                
+                return `
                 <div class="file-item">
                     <div class="file-info">
-                        <span class="file-icon">${file.source === 'server' ? '🖥️' : '📄'}</span>
+                        <span class="file-icon">${icon}</span>
                         <div class="file-details">
                             <div class="file-name">${file.name}</div>
-                            <div class="file-size">${file.size_str} ${file.source === 'server' ? '(服务器文件)' : '(上传文件)'}</div>
+                            <div class="file-size">${file.size_str} ${sourceText}</div>
+                            ${extraInfo}
                         </div>
                     </div>
                     <button class="btn btn-danger" onclick="removeFile(${index})">移除</button>
                 </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         function removeFile(index) {
@@ -3075,9 +3158,9 @@ let selectedServerFiles = [];
         async function startProcessing() {
             if (selectedFiles.length === 0) return;
 
-            // 分块大小已隐藏，不再从前端传递，后台默认500万行
             const forceRestart = document.getElementById('forceRestart').checked;
             const useLlm = document.getElementById('useLlm').checked;
+            const analysisMode = document.querySelector('input[name="analysisMode"]:checked').value;
 
             const progressContainer = document.getElementById('progressContainer');
             progressContainer.classList.add('active');
@@ -3095,45 +3178,64 @@ let selectedServerFiles = [];
             try {
                 const allReports = [];
 
-                for (let i = 0; i < selectedFiles.length; i++) {
-                    const file = selectedFiles[i];
-                    processedFiles = i;
+                if (analysisMode === 'merged' && selectedFiles.length > 1) {
+                    // 合并分析模式：一次性处理所有文件
+                    // 对于压缩包文件，提取内部文件路径
+                    const allFilePaths = [];
+                    for (const file of selectedFiles) {
+                        if (file.is_archive && file.contained_files) {
+                            for (const cf of file.contained_files) {
+                                if (cf.path) {
+                                    allFilePaths.push(cf.path);
+                                }
+                            }
+                        } else {
+                            allFilePaths.push(file.path);
+                        }
+                    }
+                    
+                    setStage(0, `合并分析 ${allFilePaths.length} 个文件`);
+                    document.getElementById('statusText').textContent = `正在合并分析 ${allFilePaths.length} 个文件...`;
 
-                    setStage(0, `处理文件 ${i + 1}/${totalFiles}: ${file.name}`);
-                    document.getElementById('statusText').textContent = `正在处理文件 ${i + 1}/${totalFiles}: ${file.name}`;
+                    const filePaths = allFilePaths;
+                    const firstFile = selectedFiles[0];
 
-                    // 根据文件来源选择不同的接口
-                    let response, apiEndpoint;
-                    if (file.source === 'server') {
-                        // 服务器文件：调用统一的 /api/process 接口，source=server
-                        apiEndpoint = '/api/process';
-                        response = await apiRequest(apiEndpoint, {
+                    let response;
+                    const hasArchive = selectedFiles.some(f => f.is_archive);
+                    const isSingleNonArchive = selectedFiles.length === 1 && !selectedFiles[0].is_archive;
+                    const analysisMode = isSingleNonArchive ? '' : 'merged';
+                    
+                    const archiveFile = selectedFiles.find(f => f.is_archive);
+                    const archiveName = archiveFile ? archiveFile.name : null;
+                    
+                    if (firstFile.source === 'server') {
+                        response = await apiRequest('/api/process', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json'
                             },
                             body: JSON.stringify({
-                                file_path: file.path,
-                                source: 'server',  // 标识来源
-                                // chunk_size 不传递，后台使用默认值500万行
+                                file_paths: filePaths,
+                                source: 'server',
                                 force_restart: forceRestart,
-                                use_llm: useLlm
+                                use_llm: useLlm,
+                                analysis_mode: analysisMode,
+                                archive_name: archiveName
                             })
                         });
                     } else {
-                        // 上传文件：调用统一的 /api/process 接口，source=upload（默认）
-                        apiEndpoint = '/api/process';
-                        response = await apiRequest(apiEndpoint, {
+                        response = await apiRequest('/api/process', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json'
                             },
                             body: JSON.stringify({
-                                file_path: file.path,
-                                source: 'upload',  // 标识来源
-                                // chunk_size 不传递，后台使用默认值500万行
+                                file_paths: filePaths,
+                                source: 'upload',
                                 force_restart: forceRestart,
-                                use_llm: useLlm
+                                use_llm: useLlm,
+                                analysis_mode: analysisMode,
+                                archive_name: archiveName
                             })
                         });
                     }
@@ -3144,17 +3246,16 @@ let selectedServerFiles = [];
                     }
                     currentTaskId = result.data.task_id;
                     
-                    // 显示取消按钮
                     showCancelButton();
 
                     saveActiveTask({
                         task_id: currentTaskId,
                         user_id: getCurrentUserId(),
-                        file_name: file.name,
-                        file_path: file.path,
-                        file_index: i,
-                        total_files: totalFiles,
-                        processed_files: processedFiles,
+                        file_name: `${totalFiles}个文件合并分析`,
+                        file_path: filePaths.join(','),
+                        file_index: 0,
+                        total_files: 1,
+                        processed_files: 0,
                         status: 'pending',
                         stage_index: 0,
                         stage_detail: '任务已创建',
@@ -3164,11 +3265,11 @@ let selectedServerFiles = [];
                     await pollTaskUntilDone({
                         task_id: currentTaskId,
                         user_id: getCurrentUserId(),
-                        file_name: file.name,
-                        file_path: file.path,
-                        file_index: i,
-                        total_files: totalFiles,
-                        processed_files: processedFiles,
+                        file_name: `${totalFiles}个文件合并分析`,
+                        file_path: filePaths.join(','),
+                        file_index: 0,
+                        total_files: 1,
+                        processed_files: 0,
                         status: 'pending',
                         stage_index: 0,
                         stage_detail: '任务已创建',
@@ -3180,6 +3281,91 @@ let selectedServerFiles = [];
 
                     if (task.data && task.data.reports && task.data.reports.length > 0) {
                         allReports.push(...task.data.reports);
+                    }
+                } else {
+                    // 独立分析模式：逐个处理文件
+                    for (let i = 0; i < selectedFiles.length; i++) {
+                        const file = selectedFiles[i];
+                        processedFiles = i;
+
+                        setStage(0, `处理文件 ${i + 1}/${totalFiles}: ${file.name}`);
+                        document.getElementById('statusText').textContent = `正在处理文件 ${i + 1}/${totalFiles}: ${file.name}`;
+
+                        let response, apiEndpoint;
+                        if (file.source === 'server') {
+                            apiEndpoint = '/api/process';
+                            response = await apiRequest(apiEndpoint, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    file_path: file.path,
+                                    source: 'server',
+                                    force_restart: forceRestart,
+                                    use_llm: useLlm,
+                                    analysis_mode: analysisMode
+                                })
+                            });
+                        } else {
+                            apiEndpoint = '/api/process';
+                            response = await apiRequest(apiEndpoint, {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    file_path: file.path,
+                                    source: 'upload',
+                                    force_restart: forceRestart,
+                                    use_llm: useLlm,
+                                    analysis_mode: analysisMode
+                                })
+                            });
+                        }
+
+                        const result = await response.json();
+                        if (result.code !== 0) {
+                            throw new Error(result.message || '创建任务失败');
+                        }
+                        currentTaskId = result.data.task_id;
+                        
+                        showCancelButton();
+
+                        saveActiveTask({
+                            task_id: currentTaskId,
+                            user_id: getCurrentUserId(),
+                            file_name: file.name,
+                            file_path: file.path,
+                            file_index: i,
+                            total_files: totalFiles,
+                            processed_files: processedFiles,
+                            status: 'pending',
+                            stage_index: 0,
+                            stage_detail: '任务已创建',
+                            created_at: Date.now()
+                        });
+
+                        await pollTaskUntilDone({
+                            task_id: currentTaskId,
+                            user_id: getCurrentUserId(),
+                            file_name: file.name,
+                            file_path: file.path,
+                            file_index: i,
+                            total_files: totalFiles,
+                            processed_files: processedFiles,
+                            status: 'pending',
+                            stage_index: 0,
+                            stage_detail: '任务已创建',
+                            created_at: Date.now()
+                        });
+
+                        const taskResponse = await apiRequest(buildTaskUrl(currentTaskId));
+                        const task = await taskResponse.json();
+
+                        if (task.data && task.data.reports && task.data.reports.length > 0) {
+                            allReports.push(...task.data.reports);
+                        }
                     }
                 }
 

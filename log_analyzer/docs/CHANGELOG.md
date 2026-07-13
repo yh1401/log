@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.7.2] - 2026-07-10
+
+### Added
+- **压缩包合并分析流式输出**：
+  - 修改 `merged_processor.py` 的 `synthesize_with_llm` 方法，添加 `content_callback` 参数，支持流式输出LLM综合分析结果
+  - 在 `process_files` 和 `process_files_from_path` 函数中传递 `content_callback` 到 `synthesize_with_llm`
+  - 增强文件解析阶段的流式输出，添加解析完成通知和统计摘要
+  - LLM综合分析开始时添加流式通知
+- **前端"正在处理..."动画**：
+  - 添加CSS旋转动画（`.spinner`）和状态样式（`.stream-status`）
+  - 支持多种状态显示：连接中、处理中（带进度百分比）、接收中、完成、失败
+- **综合解决建议修复**：
+  - 重构 `_create_combined_suggestions_section` 方法，从LLM综合分析结果中提取"处置建议"章节
+  - 使用正则表达式提取建议内容，支持多种章节标题格式
+- **压缩包返回格式优化**：
+  - `/upload` 接口在 `analysis_mode=merged` 时返回压缩包整体信息
+  - 包含 `contained_files` 列表展示内部文件详情
+
+### Changed
+- **单个文件分析逻辑**：
+  - 修改 `skip_llm` 判断逻辑，单个非压缩包文件即使 `analysis_mode=merged` 也会调用LLM
+  - 前端单个非压缩包文件时设置 `analysis_mode` 为空字符串
+- **启动脚本优化**：
+  - 将 ngrok 配置注释，打包时无需修改
+  - 本地开发时手动启动 ngrok
+
+### Fixed
+- **变量未定义错误**：在 `_create_combined_suggestions_section` 中使用 `locals()` 检查变量是否存在
+
+---
+
 ## [2.7.1] - 2026-07-08
 
 ### Fixed
