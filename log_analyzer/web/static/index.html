@@ -1646,7 +1646,7 @@
 
         async function downloadApiDoc() {
             try {
-                const response = await fetch('/api/docs/api');
+                const response = await fetch('api/docs/api');
                 const result = await response.json();
                 
                 if (result.code === 0 && result.data) {
@@ -1673,7 +1673,7 @@
             contentDiv.innerHTML = '<div style="text-align: center; padding: 40px;"><div class="loading" style="margin: 0 auto 16px;"></div><div style="color: var(--apple-gray);">正在加载API文档...</div></div>';
 
             try {
-                const response = await fetch('/api/docs/api');
+                const response = await fetch('api/docs/api');
                 const result = await response.json();
                 
                 if (result.code === 0 && result.data) {
@@ -1790,7 +1790,7 @@
             USER_NAME: 'logAnalyzer.userName'
         };
 
-        const API_BASE = window.location.origin;
+        const API_BASE = '.'; // 相对当前页面路径，兼容根路径直连与 /alarm/log-analyzer/ 反代
 
         function markdownToHtml(markdown) {
             if (!markdown) return '<p style="color:#6e6e73;">暂无内容</p>';
@@ -1988,7 +1988,7 @@
         }
 
         function buildStreamUrl(taskId) {
-            return `${API_BASE}/api/stream/${taskId}`;
+            return `api/stream/${taskId}`;
         }
 
         function startStream(taskId) {
@@ -2111,7 +2111,7 @@
         }
 
         function buildTaskUrl(taskId) {
-            return `${API_BASE}/api/task/${taskId}`;
+            return `api/task/${taskId}`;
         }
 
         function saveActiveTask(taskInfo) {
@@ -2195,7 +2195,7 @@
         async function loadAuthorizedDirectories() {
             try {
                 // 使用单一接口获取授权目录
-                const response = await apiRequest('/api/list-dir', {
+                const response = await apiRequest('api/list-dir', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -2278,7 +2278,7 @@
             validateBtn.textContent = '验证中...';
 
             try {
-                const response = await apiRequest('/api/list-dir', {
+                const response = await apiRequest('api/list-dir', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -2604,7 +2604,7 @@ let selectedServerFiles = [];
 
         async function loadDirectoryContents(path, containerId) {
             try {
-                const response = await apiRequest('/api/list-dir', {
+                const response = await apiRequest('api/list-dir', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -2943,7 +2943,7 @@ let selectedServerFiles = [];
                 const formData = new FormData();
                 formData.append('file', file);
 
-                const response = await apiRequest('/api/upload', {
+                const response = await apiRequest('api/upload', {
                     method: 'POST',
                     body: formData
                 });
@@ -3209,7 +3209,7 @@ let selectedServerFiles = [];
                     const archiveName = archiveFile ? archiveFile.name : null;
                     
                     if (firstFile.source === 'server') {
-                        response = await apiRequest('/api/process', {
+                        response = await apiRequest('api/process', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json'
@@ -3224,7 +3224,7 @@ let selectedServerFiles = [];
                             })
                         });
                     } else {
-                        response = await apiRequest('/api/process', {
+                        response = await apiRequest('api/process', {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json'
@@ -3293,7 +3293,7 @@ let selectedServerFiles = [];
 
                         let response, apiEndpoint;
                         if (file.source === 'server') {
-                            apiEndpoint = '/api/process';
+                            apiEndpoint = 'api/process';
                             response = await apiRequest(apiEndpoint, {
                                 method: 'POST',
                                 headers: {
@@ -3308,7 +3308,7 @@ let selectedServerFiles = [];
                                 })
                             });
                         } else {
-                            apiEndpoint = '/api/process';
+                            apiEndpoint = 'api/process';
                             response = await apiRequest(apiEndpoint, {
                                 method: 'POST',
                                 headers: {
@@ -3620,7 +3620,7 @@ let selectedServerFiles = [];
         }
 
         async function downloadReport(path) {
-            window.open(`/api/download/${decodeURIComponent(path)}`, '_blank');
+            window.open(`api/download/${decodeURIComponent(path)}`, '_blank');
         }
 
         function viewGeneratedMarkdown(title, content) {
@@ -3688,7 +3688,7 @@ let selectedServerFiles = [];
 
         async function loadHistory() {
             try {
-                const response = await apiRequest('/api/reports');
+                const response = await apiRequest('api/reports');
                 const data = await response.json();
                 // 正确解析后端返回的格式
                 const reports = data.data && data.data.reports ? data.data.reports : [];
@@ -3757,7 +3757,7 @@ let selectedServerFiles = [];
         async function viewHistoryMarkdown(title, path) {
             try {
                 // 从服务器加载MD文件内容
-                const response = await fetch(`/api/download/${path}`, {
+                const response = await fetch(`api/download/${path}`, {
                     headers: {
                         'X-User-Id': getCurrentUserId(),
                         'Content-Type': 'application/json'
@@ -3826,7 +3826,7 @@ let selectedServerFiles = [];
         async function viewHistoryHtml(title, path) {
             try {
                 // 从服务器加载HTML文件内容
-                const response = await fetch(`/api/download/${path}`, {
+                const response = await fetch(`api/download/${path}`, {
                     headers: {
                         'X-User-Id': getCurrentUserId(),
                         'Content-Type': 'application/json'
@@ -3873,7 +3873,7 @@ let selectedServerFiles = [];
             }
 
             try {
-                const response = await apiRequest(`${API_BASE}/api/task/${currentTaskId}/cancel`, {
+                const response = await apiRequest(`api/task/${currentTaskId}/cancel`, {
                     method: 'POST'
                 });
 
@@ -4003,7 +4003,7 @@ let selectedServerFiles = [];
 
         async function showAdminReportList() {
             try {
-                const response = await apiRequest('/api/history/reports');
+                const response = await apiRequest('api/history/reports');
                 const result = await response.json();
                 
                 if (result.code !== 0) {
@@ -4046,7 +4046,7 @@ let selectedServerFiles = [];
 
         async function viewAdminReport(reportId) {
             try {
-                const response = await apiRequest(`/api/history/reports/${reportId}`);
+                const response = await apiRequest(`api/history/reports/${reportId}`);
                 const result = await response.json();
                 
                 if (result.code !== 0) {
@@ -4066,7 +4066,7 @@ let selectedServerFiles = [];
             }
 
             try {
-                const response = await apiRequest(`/api/history/reports/${reportId}`, {
+                const response = await apiRequest(`api/history/reports/${reportId}`, {
                     method: 'DELETE'
                 });
                 const result = await response.json();
@@ -4090,7 +4090,7 @@ let selectedServerFiles = [];
 
         async function loadActionTypes() {
             try {
-                const response = await apiRequest('/api/history/actions/types');
+                const response = await apiRequest('api/history/actions/types');
                 const result = await response.json();
                 
                 if (result.code === 0) {
@@ -4114,7 +4114,7 @@ let selectedServerFiles = [];
                 const endTime = document.getElementById('logEndTime').value;
                 const actionType = document.getElementById('logActionType').value;
 
-                const response = await apiRequest('/api/history/actions', {
+                const response = await apiRequest('api/history/actions', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json'
@@ -4187,7 +4187,7 @@ let selectedServerFiles = [];
 
         async function viewActionLog(actionId) {
             try {
-                const response = await fetch(`/api/history/actions/${actionId}`, {
+                const response = await fetch(`api/history/actions/${actionId}`, {
                     headers: {
                         'X-User-Id': ADMIN_USER_ID,
                         'X-User_Name': ADMIN_USERNAME
@@ -4212,7 +4212,7 @@ let selectedServerFiles = [];
             }
 
             try {
-                const response = await apiRequest(`/api/history/actions/${actionId}`, {
+                const response = await apiRequest(`api/history/actions/${actionId}`, {
                     method: 'DELETE'
                 });
                 const result = await response.json();
@@ -4230,7 +4230,7 @@ let selectedServerFiles = [];
 
         async function showActionTypes() {
             try {
-                const response = await apiRequest('/api/history/actions/types');
+                const response = await apiRequest('api/history/actions/types');
                 const result = await response.json();
                 
                 if (result.code !== 0) {
@@ -4251,7 +4251,7 @@ let selectedServerFiles = [];
 
         async function showActionCount() {
             try {
-                const response = await apiRequest('/api/history/actions/count');
+                const response = await apiRequest('api/history/actions/count');
                 const result = await response.json();
                 
                 if (result.code !== 0) {

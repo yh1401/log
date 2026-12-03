@@ -10,7 +10,7 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 DIST_DIR="$PROJECT_ROOT/dist"
 
 # 版本号
-VERSION="1.0.0"
+VERSION="2.8.0"
 DATE=$(date +%Y%m%d)
 PACKAGE_NAME="log_analyzer_v${VERSION}_${DATE}"
 
