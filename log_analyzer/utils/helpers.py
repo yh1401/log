@@ -14,6 +14,18 @@ def ensure_dir(path: str) -> Path:
     return path_obj
 
 
+def resolve_data_root(default: Path) -> Path:
+    """运行时数据根目录：优先 LOG_ANALYZER_DATA_DIR，未设置时回退到 default。
+
+    平台以内嵌模式启动时会把该变量指向平台 store 下的 log-analyzer 目录，
+    避免报告、任务、上传等运行数据写进代码/发行目录。
+    """
+    env = os.environ.get("LOG_ANALYZER_DATA_DIR", "").strip()
+    if env:
+        return Path(env).expanduser().resolve()
+    return Path(default)
+
+
 def format_timestamp(dt: Optional[datetime] = None, fmt: str = "%Y-%m-%d %H:%M:%S") -> str:
     if dt is None:
         dt = datetime.now()

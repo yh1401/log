@@ -7,6 +7,7 @@
 """
 
 import json
+import os
 import secrets
 from pathlib import Path
 from datetime import datetime
@@ -14,7 +15,9 @@ from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
-AUTH_DIR = PROJECT_ROOT / "log_analyzer" / "auth"
+# 运行时数据目录优先取 LOG_ANALYZER_DATA_DIR，与报告 / 任务目录保持统一。
+_env_data_dir = os.environ.get("LOG_ANALYZER_DATA_DIR", "").strip()
+AUTH_DIR = (Path(_env_data_dir).expanduser().resolve() / "auth") if _env_data_dir else (PROJECT_ROOT / "log_analyzer" / "auth")
 USERS_FILE = AUTH_DIR / "users.json"
 
 AUTH_DIR.mkdir(parents=True, exist_ok=True)

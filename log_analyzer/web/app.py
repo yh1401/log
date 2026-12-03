@@ -42,9 +42,12 @@ ProcessingResult = processor_module.ProcessingResult
 ReportGenerator = report_module.ReportGenerator
 ensure_dir = utils_module.ensure_dir
 
-# 用户相关目录（位于 PROJECT_ROOT 的父目录下）
-USERS_DIR = PROJECT_ROOT.parent / "users"
-TASKS_DIR = PROJECT_ROOT.parent / "tasks"
+# 运行时数据根目录：内嵌模式下由 LOG_ANALYZER_DATA_DIR 指定，默认仍放在项目父目录。
+DATA_ROOT = utils_module.resolve_data_root(PROJECT_ROOT.parent)
+
+# 用户相关目录（位于数据根目录下）
+USERS_DIR = DATA_ROOT / "users"
+TASKS_DIR = DATA_ROOT / "tasks"
 ensure_dir(str(USERS_DIR))
 ensure_dir(str(TASKS_DIR))
 
@@ -563,7 +566,7 @@ logger = logging.getLogger("web")
 logger.setLevel(logging.INFO)
 
 # 配置全局日志记录器，将日志输出到项目根目录的 logs 文件夹
-LOG_DIR = SCRIPT_DIR.parent / "logs"
+LOG_DIR = DATA_ROOT / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 
 # 创建日志文件处理器 - 默认前缀
@@ -636,9 +639,9 @@ class ConcurrencyLimitMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(ConcurrencyLimitMiddleware, max_concurrent=200)
 
-UPLOAD_DIR = PROJECT_ROOT.parent / "uploads"
-REPORTS_DIR = PROJECT_ROOT.parent / "reports"
-LOGS_DIR = PROJECT_ROOT / "logs"
+UPLOAD_DIR = DATA_ROOT / "uploads"
+REPORTS_DIR = DATA_ROOT / "reports"
+LOGS_DIR = DATA_ROOT / "logs"
 
 ensure_dir(str(UPLOAD_DIR))
 ensure_dir(str(REPORTS_DIR))
@@ -1181,7 +1184,7 @@ async def process_log_files(
     
     user_id = task_info.get("user_id", "default")
     user_reports_dir = Path(task_info.get("reports_dir", REPORTS_DIR))
-    user_checkpoints_dir = Path(task_info.get("checkpoints_dir", str(PROJECT_ROOT.parent / "checkpoints")))
+    user_checkpoints_dir = Path(task_info.get("checkpoints_dir", str(DATA_ROOT / "checkpoints")))
 
     ensure_dir(str(user_reports_dir))
     ensure_dir(str(user_checkpoints_dir))
@@ -2148,6 +2151,22 @@ async def process_files_from_path(
     llm_config = load_llm_config()
     
     record_task_start(user_id, task_id, file_paths[0] if file_paths else "")
+
+    # 检查任务是否被取消的函数
+    def is_cancelled() -> bool:
+        """检查任务是否被取消"""
+        current_info = processing_tasks.get(task_id)
+        if current_info and current_info.get("status") == "cancelled":
+            return True
+        task_file = TASKS_DIR / f"{task_id}.json"
+        if task_file.exists():
+            try:
+                with open(task_file, 'r') as f:
+                    file_info = json.load(f)
+                    return file_info.get("status") == "cancelled"
+            except:
+                pass
+        return False
     
     try:
         llm_client = LLMClient(llm_config)
@@ -2159,8 +2178,8 @@ async def process_files_from_path(
         
         parser = LogParser(chunk_size=500000)
         
-        user_reports_dir = PROJECT_ROOT.parent / "users" / user_id / "reports"
-        user_checkpoints_dir = PROJECT_ROOT.parent / "users" / user_id / "checkpoints"
+        user_reports_dir = DATA_ROOT / "users" / user_id / "reports"
+        user_checkpoints_dir = DATA_ROOT / "users" / user_id / "checkpoints"
         ensure_dir(str(user_reports_dir))
         ensure_dir(str(user_checkpoints_dir))
         

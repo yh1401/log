@@ -17,7 +17,7 @@ SCRIPT_DIR = Path(__file__).parent
 PROJECT_ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from log_analyzer.utils.helpers import ensure_dir
+from log_analyzer.utils.helpers import ensure_dir, resolve_data_root
 
 
 # ==================== 操作类型定义 ====================
@@ -89,7 +89,8 @@ class FileActionLogStorage(ActionLogStorage):
 
     def __init__(self, base_dir: str = None):
         if base_dir is None:
-            self.base_dir = PROJECT_ROOT / "log_analyzer" / "data" / "action_logs"
+            data_root = resolve_data_root(PROJECT_ROOT / "log_analyzer" / "data")
+            self.base_dir = data_root / "action_logs"
         else:
             self.base_dir = Path(base_dir)
         ensure_dir(str(self.base_dir))

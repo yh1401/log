@@ -20,7 +20,7 @@ SCRIPT_DIR = Path(__file__).parent
 PROJECT_ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from log_analyzer.utils.helpers import ensure_dir
+from log_analyzer.utils.helpers import ensure_dir, resolve_data_root
 
 
 # ==================== 存储抽象接口 ====================
@@ -66,7 +66,8 @@ class FileReportStorage(ReportStorage):
 
     def __init__(self, base_dir: str = None):
         if base_dir is None:
-            self.base_dir = PROJECT_ROOT / "log_analyzer" / "data" / "reports_db"
+            data_root = resolve_data_root(PROJECT_ROOT / "log_analyzer" / "data")
+            self.base_dir = data_root / "reports_db"
         else:
             self.base_dir = Path(base_dir)
 
